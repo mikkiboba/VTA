@@ -10,6 +10,8 @@
 \usepackage{glossaries}
 
 \usepackage{amsfonts}
+\usepackage{amsmath}
+\usepackage{graphicx}
 
 % glossary stuff
 \makeglossaries
@@ -149,6 +151,12 @@
 	
 	\subsection{Input tensor and feature maps}
 	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.9\linewidth]{imgs/rgb_tensor.png}
+		\caption{The three channel (RGB) tensor representation of a patch $4\times4$ of an image.}
+	\end{figure}
+	
 	An input image can be represented as a three-dimensional tensor with dimensions
 	
 	\begin{equation}
@@ -157,7 +165,7 @@
 
 	where $H$ and $W$ represent the spatial dimensions and $C$ is the number of channels.
 	
-	For example, an RGB image of resolution $1920 \times 1080$ can be represented as a tensor of dimensions $1920 \times 1080 \times 3$, where the three channels correspond to its red, green, and blue components.
+	For example, an RGB image of resolution $1080 \times 1920$ can be represented as a tensor of dimensions $1080 \times 1920 \times 3$, where the three channels correspond to its red, green, and blue components.
 	The meaning of a channel changes as the input progresses through a convolutional network. While the initial channels may represent colour information, those produced by subsequent layers contain learned features. These outputs are usually referred to as \emph{feature maps}.
 	
 	A convolutional layer receives one or more input feature maps and generates a new set of output feature maps. The spatial dimensions may remain unchanged or could decrease, depending on the parameters of the operation, while the number of output channels is determined by the number of filters used by the layer.
@@ -183,6 +191,12 @@
 		\operatorname{ReLU}(x) = \max(0, x).
 	\end{equation}
 	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.5\linewidth]{imgs/relu.png}
+		\caption{Graphical representation of the ReLU activation function.}
+	\end{figure}
+	
 	With the activation functions, the network is able to represent non-linear relationships between its input and output.
 	
 	\paragraph{Pooling and downsampling.}
@@ -191,6 +205,12 @@
 	
 	Spatial downsampling can also be obtained using convolutional layers with a stride greater than one. 
 	Reducing spatial dimensions decreases the number of elements processed by subsequent layers, although it also reduces the spatial detail available in the representation.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.55\linewidth]{imgs/pooling.png}
+		\caption{Example of max and average pooling acting on a $4\times4$ input.}
+	\end{figure}
 	
 	\paragraph{Normalisation.}
 	
@@ -240,6 +260,12 @@
 	
 	Each output filter contains $K_h K_w C_{\mathrm{in}}$ weights.
 	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.6\linewidth]{imgs/standard_convolution.png}
+		\caption{Example of convolution with a $2\times 2$ kernel  (identity) being applied on a $4\times 4$ input matrix .}
+	\end{figure}
+	
 	\subsection{Mathematical formulation}
 	
 	For a convolution with stride of one and no dilation, the output value at spatial position $(h, w)$ and output channel $n$ can be expressed as
@@ -252,7 +278,7 @@
 			\sum_{j = 0}^{K_w - 1} \,
 			\sum_{c = 0}^{C_{\mathrm{in}} - 1}
 			K[i, j, c, n] \,
-			X[h + 1, w + j, c],
+			X[h + i, w + j, c],
 	\end{split}
 	\end{equation}
 	
@@ -368,6 +394,12 @@
 	One common transformation, called \emph{\texttt{im2col}}, rearranges the input regions covered by the convolutional filters into a matrix.
 	Each spatial output position corresponds to a flattened input patch containing $K_h K_w C_{\mathrm{in}}$ elements.
 	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.55\linewidth]{imgs/im2col.png}
+		\caption{Example of \texttt{im2col} applied on a $3\times3\times3$ input tensor. The resulting matrix will have $4\times4\times3 = 48$ elements.}
+	\end{figure}
+	
 	If 
 	
 	\begin{equation}
@@ -423,6 +455,12 @@
 	
 	One of these approaches is the depthwise separable convolution, which separates spatial filtering from the combination of information across channels. 
 	In its most used version, this operation consists of two distinct and consecutive stages: a depthwise convolution followed by a pointwise convolution.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.6\linewidth]{imgs/depthwise_separable.png}
+		\caption{(immagine placeholder) Scheme of depthwise separable convolution and its two stages.}
+	\end{figure}
 	
 	The formulation below assumes a depth multiplier of one, meaning that each input channel produces one depthwise output channel. This configuration is the one used in the original MobileNet architecture and is also relevant to the experimental workloads presented in this thesis.\cite{howard2017mobilenetsefficientconvolutionalneural}
 	
@@ -581,7 +619,7 @@
 			\hline
 			\textbf{Operation} & \textbf{Parameters} & \textbf{MACs} \\
 			\hline
-			Standard convolution & 18\,432 & 18\,874\,468 \\
+			Standard convolution & 18\,432 & 18\,874\,368 \\
 			\hline
 			Depthwise convolution & 288 & 294\,912 \\
 			\hline
@@ -678,7 +716,7 @@
 	
 	Other costs could also be relevant. For example, the depthwise and pointwise stages can have different degrees of parallelism and different memory access patterns. As a result, an operator with fewer arithmetic operations does not mean that it is faster in every implementation. This distinction between arithmetic complexity, date representation, and memory traffic is particularly relevant when evaluating the execution of convolution of specialised hardware accelerators.
 	
-	\section{Depthwise convolution in modern nerual networks}
+	\section{Depthwise convolution in modern neural networks}
 	\label{sec:depthwise-architectures}
 	
 	Depthwise separable convolutions are used in several neural network architectures designed to balance accuracy with computational cost.
@@ -688,13 +726,19 @@
 	
 	\subsection{MobileNet}
 	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.7\linewidth]{imgs/mobilenetv1.png}
+		\caption{Architecture of MobileNetV1.}
+	\end{figure}
+	
 	MobileNet was introduced as a family of lightweight convolutional neural networks intended for mobile and embedded vision applications.\cite{howard2017mobilenetsefficientconvolutionalneural}
 	The original architecture, commonly known as MobileNetV1, is built primarly from depthwise separable convolutions. After an initial standard convolution, most of the network is organised as a sequence of depthwise $3 \times 3$ convolutions followed by pointwise $1 \times 1$ convolutions.
 	
 	The depthwise stages executes spatial filtering, while the pointwise stages control the number of output channels and combine information across the channels. In the original design, batch normalisation and \gls{ReLU} activations were used after both stages.
 	As the netowork progresses, the spatial resolution is gradually reduced, while the number of channels generally increases.
 	
-	For example, the reference architecture with a $244 \times 244$ RGB input starts with a standard convolution producing 32 channels at a spatial resolution of $122 \times 122$. This is followed by a depthwise convolution with 32 channels and a pointwise convolution producing 64 channels. A successive depthwise convolution utilises stride of two to reduce the spatial size to $56 \times 56$, after which a pointwise convolution produces 128 channels.
+	For example, the reference architecture with a $224 \times 224$ RGB input starts with a standard convolution producing 32 channels at a spatial resolution of $122 \times 122$. This is followed by a depthwise convolution with 32 channels and a pointwise convolution producing 64 channels. A successive depthwise convolution utilises stride of two to reduce the spatial size to $56 \times 56$, after which a pointwise convolution produces 128 channels.
 	
 	Deeper stages use an higher number of channels, including 256, 512, and 1024 channels. The original architecture also contains repeated depthwise-pointwise blocks operating on feature maps with 512 channels.\cite{howard2017mobilenetsefficientconvolutionalneural}
 	
@@ -708,6 +752,12 @@
 	This structured is different from the simple depthwise-pointwise sequence of MobileNetV1 and introduces additional intermediate data and channel configurations that must be taken account of when analysing its execution.
 	
 	\subsection{Xception}
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.7\linewidth]{imgs/xception.png}
+		\caption{(immagine placeholder) Scheme of Xception's architecture.}
+	\end{figure}
 	
 	Xception, proposed by Fran\c{c}ois Chollet, is another convolutional neural network architecture based on depthwise separable convolutions.\cite{Chollet_2017_CVPR} Its development was motivated by the idea that spatial correlations between channels can be modelled separately.
 	
