@@ -9,37 +9,65 @@
 \usepackage{hyperref}
 \usepackage{glossaries}
 
+\usepackage{amsfonts}
+
 % glossary stuff
 \makeglossaries
 \newglossaryentry{DNN}
 {
 	name = {DNN},
-	description = {Deep Neural Network}
+	description = {Deep Neural Network,
+					a neural network composed of multiple layers of computational units that learn representation of data in a progressive way
+	}
+}
+\newglossaryentry{CNN}{
+	name = {CNN},
+	description = {Convolutional Neural Network,
+					a type of neural network that uses convolutional layers to extract spatial features from data, more particularly images
+	}
 }
 \newglossaryentry{TPU}
 {
 	name = {TPU},
-	description = {Tensor Processing Unit}
-}
-\newglossaryentry{TU}{
-	name = {TU},
-	description = {Temporal Unit}
+	description = {Tensor Processing Unit,
+					a specialised hardware accelerator developed by Google with the goal of executing machine learning computation efficiently, especially tensor operations
+	}
 }
 \newglossaryentry{VTA}{
 	name = {VTA},
-	description = {Versatile Tensor Accelerator}
+	description = {Versatile Tensor Accelerator,
+					an open-source, configurable hardware accelerator designed to execute deep learning workloads and support the exploration of accelerator architectures.
+	}
 }
 \newglossaryentry{ISA}{
 	name = {ISA},
-	description = {Instruction Set Architecture}
+	description = {Instruction Set Architecture,
+					the specification of the instructions and operations supported by a processor, defining the interface between software and hardware
+	}
 }
 \newglossaryentry{GEMM}{
 	name = {GEMM},
-	description = {General Matrix Multiplication}
+	description = {General Matrix Multiplication,
+					a matrix multiplication operation in which two matrices are multiplied and the result is accumulated into a third matrix, commonly used in machine learning computations
+	}
 }
-\newglossaryentry{ALU}{
-	name = {ALU},
-	description = {}
+\newglossaryentry{ReLU}{
+	name = {ReLU},
+	description = {Rectified Linear Unit,
+					a non-linear activation function that outputs the maximum between its input and zero, commonly used in nerual networks
+	}
+}
+\newglossaryentry{MAC}{
+	name = {MAC},
+	description = {Multiply-Accumulate,
+					an arithmetic operation that multuplies two values and adds their product to an accumulated result, used mostly in digital processing and neural network computations
+	}	
+}
+\newglossaryentry{MBConv}{
+	name = {MBConv},
+	description = {Mobile Inverted Bottleneck Convolution,
+					a convolutional block that expands the input channels, applies depthwise convolution, and then projects the features back to asmaller dimensionality, often used in residual connections and implemented in EfficientNet
+	}	
 }
 
 \hypersetup{pdftitle={Assembler and disassembler for VTA},pdfauthor={Michele Saraceno}}
@@ -72,56 +100,698 @@
 	
 	\chapter{Introduction}
 		
-	In the last years, Deep Neural Networks (\gls{DNN}) became a fundamental component in modern artificial intelligence fields, such as computer vision, biometrics, and robotics. Their impressive accuracy is, however, correlated to an significant computation cost and the flow of data between the various components of the elaboration system. These aspects represent an important limit in environments characterised by latency, energy consumption, and memory capacity, such as embedded systems and edge devices.\cite{8114708} As a consequence, beside developing new models and alogrithms, research focused on developing hardware architectures, specialised in efficiently executing the most used operations in neural networks.
+	In the last years, Deep Neural Networks (\gls{DNN}) became a fundamental component in modern artificial intelligence fields, such as computer vision, biometrics, and robotics.  Their capacity to learn complex representation from data allowed to obtain significant results in a wide range of applications. However, these capabilities and their high accuracy come at the cost of more computational and memory resources for their execution. 
+	This limitation especially impacts devices characterised by limited resources, like embdedded systems and edge devices, in which energy consumption, available memory, and the execution time are important constraints to take into account.\cite{8114708}
 	
-	The usage of dedicated accelerators lets the hardware architecture adapt to the specific characteristics of deep learning operations. One of the main examples of this is the Tensor Processing Unit (\gls{TPU}), developed by Google as an accelerator dedicated to neural network inferences and based on a great matrix multiplcation unit composed of multiply-accumulate operators with reduced precision.\cite{Jouppi2017} This kind of approach shows how a significant part of neural networks elaboration could be traced back to tensor and matrix regular operations, which can grant an high parallelism level. However, the efficiency of an accelerator does not depend only on the number of arithmetic operations executable in the temporal unit (\gls{TU}). Data transfer, especially from and towards the external memory, can represent a significant energy and performace cost. Special architectures, such as Eyeriss, have focused on the local reutilisation of data and the reduction of off-chip memory accesses.\cite{7738524}
+	Among the different neural networks architectures, Convolutional Neural Networks (\gls{CNN}) have found use in the field of computer vision. Their main characteristic is the utilisation of convolutional layers, which process input data by applying small learnable filters to local regions. Unlike fully connected layers, where each output depends on every input element, convolutional layers exploit the spatial features of the input and reuse the same filter parameters across different positions.
 	
-	The Versatile Tensor Accelerator (\gls{VTA}), a programmable architecture for deep learning acceleration, finds its place in this environment. Developed within the Apache TVM ecosystem, \gls{VTA} aims for hardware specialisation and programmability, adapting the accelerator to the evolution of models, operators, and numeric format utilised by neural networks. \gls{VTA} makes use of a two-level Instruction Set Architecture (\gls{ISA}): a task-level \gls{ISA} for the coordination of memory and arithmetic operations, and a micro-operation \gls{ISA} for the tensor operations executed by the computational units.\cite{moreau2019hardwaresoftwareblueprintflexibledeep} A fundamental architectural compontent can be found in the General Matrix Multiplication (\gls{GEMM}) unit, dedicated to the execution of dense matrix multiplications, together with a data transfer unit and a arithmetic logic tensor unit. 
+	A typical convolutional layer receives an input tensor made of multiple channels. For example, in the case of an RGB image, these channels represent respectively to the red, green, and blue color components. At deeper layers, however, they represent features extracted by previous operations. A convolutional filter spans a limited spatial region, usually described by a kernel, or filter, of size $K \times K$, and extends across all the input channels. At each spatial position, the corresponding input values are multiplied by the filter weights and summed to produce an output value. By moving the filter across the input, the convolution produces an output feature map. Multiple filters can be applied to generate different output channels, each capable of detecting different characteristics of the input.
 	
-	The presence of a \gls{GEMM} unit makes \gls{VTA} suitable for the execution of operators that can be represented in a dense matrix multiplication format. The evolution of neural network architecture has introduced operators characterised by different computational structures, designed specifically to reduce the number of parameters and operations needed. Among these, the depthwise separable convolution is particularly relevant. This operation factorises a traditional convolution in two distinct phases: a depthwise convolution, which applies an indipendent spatial filter to each input channel, and a subsequent pointwise convolution $\left(1\times 1\right)$, which combines the information obtained from the various channels.\cite{Chollet_2017_CVPR} This separation between spatial and channel correlation is essential, for example, to the Xception architecture and is widely used in models designed to be computationally efficient.
+	Even if this mechanism is really effective in image elaboration, its computational cost can become significant as the number of channels increases. In a typical convolution, every output channel combines information from all the input channels. This way, both the number of parameters and the number of arithmetic operations depend on the size of the kernel and on the number input and output channels. This cost becomes extremely relevant in networks containing many convolutional layers, and this topic has motivated the development of more efficient convolutional alternatives.
 	
-	The depthwise separable convolution is also one of the main elements of MobileNet, developed with the goal of creating low-latency compact neural networks for embedded and mobile devices. \cite{howard2017mobilenetsefficientconvolutionalneural} Compared to a classical convolution, the depthwise-pointwise factorisation significantly reduces the number of needed operations, separating spacial elaboration from channels mixing.
+	The depthwise separable convolution is one of such alternatives, which decomposes a typical convolution into two distinct phases. The first phase, called \emph{depthwise convolution}, applies a separate spatial filter to each input channel. Instead of combing information from the different channels, each filter processes its corresponding channel independently. The second phase, known as \emph{pointwise convolution}, utilises $1 \times 1$ filters to combine the information obtained from the depthwise phase and generate the desired number of output channels.
 	
-	In the case of depthwise convolution, each output channel depends exclusively on the corresponding input channel. If the operation is represented directly as matrix multiplication, the weight matrix takes the shape of a diagonal structure: the elements of the main diagonal represent the weights that are actually used, while every other element that would describe the interaction between different channels are null. The execution of this matrix through a dense \gls{GEMM} allows a correct result to be obtained, but it introduces computations and data transfer that do not contribute to the final output. This highlights a difference between the depthwise operator structure and the computational model for which the \gls{VTA} \gls{GEMM} unit has been designed for.	
+	By separating spatial filtering from channel mixing, the depthwise separable convolution can substantially reduce the number of parameters and arithmetic operations compared to the typical convolutions. This approach is utilised in neural network architectures such as MobileNet and Xception, which investigates more computationally efficient alternatives to traditional convolutional networks.\cite{howard2017mobilenetsefficientconvolutionalneural, Chollet_2017_CVPR}
 	
-	Another aspect concerns the interaction between the two phases of depthwise separable convolution. The result of the product of the depthwise convolution must become the input of the pointwise convolution. Considered the importance of the data flow in the efficiency measurement of neural network accellerators,\cite{7738524} it is interesting to evaluate the possibility to reduce or completely erase this intermediate transfer of data.
+	However, reducing the number of operations does not necessarily guarantee an efficient execution on some hardware architectures. The actual cost also depends on how the computation is represented, how data is organised in the memory, and which operations are supported by the hardware. As a result, the interaction between neural network operators and the underlying architecture is another important aspect of efficient inferenece.
 	
-	Although the decomposition in two separate phases significantly reduces the arithmetical complexity of classic convolution, implementing it efficiently on a dense matrix accelerator introduces additional challenges.
-	
-	A depthwise convolution can be expressed as matrix multiplication using diagonal weights matrices, since each output channel depends on the corresponding input one. However, representing these matrices in a dense format introduces redundant weights with value zero and related arithmetic operations that do not contribute to the result.
-	
-	A second challenge concerns the communication between depthwise and pointwise parts. The output of the former must become the input of the latter. Additional memory operations are introduced when intermediate results are transferred through the external memory even when the computation is done by the same accelerator.
-	
-	These characteristics motivate the investigation of an extension of architecture and instructions that is able to represent the depthwise computation more efficiently and reducing unecessary intermediata data movement.
-	
-	This thesis investigate the extension of the \gls{VTA} instruction set and simulator to improve the execution of depthwise separable convolution. The objective is to evaluate whether specialised instructions can reduce the computational and memory overheads introduced by mapping this operator onto the original dense \gls{GEMM} architecture. This work combines the developement of software tools with modifications to the accelerator's simulated execution model.
-	
-	First, and assembler and disassembler are implemented to translate between a textual representation of assembly \gls{VTA} instructions and their binary encoding, including micro-operations and their dependencies.
-	These tools provid a low-level programming interface for both the original and the experimental instructions.
-	
-	Second, a baseline implementation of the depthwise separable convolution is developed using the original \gls{VTA} computational primitives. This provides a basis for analyse redundant arithmetic operations, weight storage overhead, and intermediate memory transfers.
-	
-	Third, the VTA functional simulator is extended with experimental operations which target the inefficiencies. In particular, \texttt{GEMM.DIAG} introduces a compact diagonal weight representation and a corresponding computation that avoids the redundant multiplications of a dense \gls{GEMM} mapping. Meanwhile, \texttt{ACC\_TO\_INP} enables the direct transfer of accumulator values into the input SRAM, allowing the pointwise part to consume the result of the depthwise computation without having to access the DRAM. 
-	The thesis explores also other experimental \gls{ALU} operations as an alternative for expressing part of the computation.
-	
-	Finally, the proposed extensions are evaluated through complete \gls{VTA} assembly programs. A dedicated execution tool loads assembly source files and experiments data, invokes the assembler, executes the generated instruction stream on the simulator, and validates the results against the reference outputs.
+	To address the computational requirements of deep learning, several specialised hardware accelerators have been developed. These architectures usually exploit the regularity and parallelism of common neural network operations. An example is Google's Tensor Processing Unit (\gls{TPU}), which uses specialised hardware for matrix multiplication, an operations that appears frequently in neural network computation.\cite{Jouppi2017} Other architectures, such as Eyeriss, focus more on efficient data movement and reuse, demonstrating the importance of memory accesses alongside computational performance.\cite{7738524}
 		
-	An initial experiment involves a $4 \times 4$ input, a $3 \times 3$ kernel, and $16$ channels. The compact diagonal representation reduces depthwise weight storage from $2304$ to $144$ bytes, and the number of depthwise scalar multiply-accumulate (\gls{MAC}) operations from $9216$ to $576$.
-	The direct transfer on-chip eliminates $128$ bytes of intermediate DRAM traffic in the experimental configuration.
-	
-	These results demonstrate the functional correctness of the proposed assembly execution path and quantify specific reductions of computation and memory. However, they do not establish equivalent reductions in execution time or energy consumption, which would require additional performance evaluation. (NOTA: non so se tenere questa frase)
-	
-	This thesis focuses on the design, implementation, and functional validation of \gls{ISA} extensions for depthwise separable convolutions, together with a reusable assembly toolchain for studying their behaviour.		
-	
-	(NOTA: credo di ci siano diverse ripetizioni in questa introduzione, ma penso che sia questo quello a cui serve l'introduzione ad una tesi)
-	
+	In this context, the Versatile Tensor Accelerator (\gls{VTA}) provides  a programmable architecture for deep learning acceleration. Developed within the Apache TVM ecosystem, \gls{VTA} combines specialised computational units with an programming model based on instructions. Its architecture supports matrix multiplication and tensor arithmetic operations, together with explicit instructions for managing data transfer between external and local memories. \gls{VTA} utilises a two-level Instruction Set Architecture (\gls{ISA}), separating the coordination of high-level tasks from the micro-operations used to control tensor computations.\cite{moreau2019hardwaresoftwareblueprintflexibledeep}
 		
+	The programmability of \gls{VTA} makes it an interesting platform for investigating how different neural network operations can be expressed on a specialised accelerator. In particular, its matrix multiplication unit is suited to computations that can be represented as dense matrix operations. Other operators, however, may have different computational structures. Depthwise convolution is an example, since each channel is processed independently rather than being combined with every other channel.
+	
+	Representing this kind of operations using primitives designed for dense matrix multiplication may introduce unnecessary arithmetic operations or additional memory requirements. Furthermore, executing the depthwise and pointwise phases in succession raises questions about how their intermediate data should be transferred and reused. These considerations motivate the investigation of alternative representations and execution strategies for depthwise separable convolutions on VTA.
+	
+	The objective of this thesis is to study the programmability and extensibility of \gls{VTA} via the development of software tools and the experimental evaluation of its instruction set. A central part of the work is the implementation of an assembler and disassembler providing a textual representation of \gls{VTA} instructions and a mean of translating them to and from their binary encoding. These tools support the construction, inspection, and validation of low-level programs.
+	
+	With this fundation, the thesis implements and studies the execution of depthwise separable convolutions using the existing \gls{VTA} architecture and selected experimental extensions to its instruction set and functional simulator. Different implementations are examined in terms of their computational structure, instruction requirements, and movement of data. Programs written in Assembly are used to validate the proposed execution strategies and compare their behaviour under different configurations.
+	
+	This work aims to provide a reusable toolchain for low-level VTA programming and a basis for studying the trade-offs involved in supporting neural network operations with different computational characteristics. The evaluation focuses on functional correctness and architectural properties observable through the simulator.
+	
 	\clearpage
 	
+	\chapter{Background}
+	\label{chap:background}
 	
+	This chapter introduces the concepts required to understand the computational characteristics of convolutional neural networks and, more specifically, depthwise separable convolutions. Starting from the general organisation of convolutional networks, it describes the mathematical formulation and computational cost of conventional convolutions. After that, it examines how these operations can be decomposed into depthwise and pointwise phases, before discussing their use in existing neural networks architectures.
 	
+%	This chapter serves to establish the theoretical background for the analysis of convolutional workloads on specialised hardware accelerators. The VTA architecture and its instruction set are introduced separately in the following chapter.
+
+	\section{Convolutional Neural Networks}
+	\label{sec:cnn}
 	
+	Convolutional Neural Networks (\gls{CNN}s) are a type of neural networks especially suited to processing data with a spatial structure, such as images. Their defining characteristic is the utilisation of convolutional operations to extract information from local regions of the input data, while reusing the same parameters across different spacial positions.
 	
+	Differently from fully connected layers, where each output neuron receives information from every element of the input, a convolutional layer processes local neighbourhoods. This allows the network to exploit spatial relationships without needing a separate set of parameters for each position of the input.
+	
+	\gls{CNN}s usually consist of multiple processing layers that gradually transform the input into increasingly abstract representations. The first layers may respond to simple local patterns, while the successive ones can combine these responses to represent more complex structures. The exact features learnt by the network depends on its architecture, training data, and optimisation process.\cite{Goodfellow-et-al-2016}
+	
+	\subsection{Input tensor and feature maps}
+	
+	An input image can be represented as a three-dimensional tensor with dimensions
+	
+	\begin{equation}
+		X \in \mathbb{R}^{H \times  W \times C},
+	\end{equation}
+
+	where $H$ and $W$ represent the spatial dimensions and $C$ is the number of channels.
+	
+	For example, an RGB image of resolution $1920 \times 1080$ can be represented as a tensor of dimensions $1920 \times 1080 \times 3$, where the three channels correspond to its red, green, and blue components.
+	The meaning of a channel changes as the input progresses through a convolutional network. While the initial channels may represent colour information, those produced by subsequent layers contain learned features. These outputs are usually referred to as \emph{feature maps}.
+	
+	A convolutional layer receives one or more input feature maps and generates a new set of output feature maps. The spatial dimensions may remain unchanged or could decrease, depending on the parameters of the operation, while the number of output channels is determined by the number of filters used by the layer.
+	
+	Depending on the software, tensors can be stored using different dimension orders. For example, the channel dimension may precede or follow the spatial dimensions. Throughout this chapter, tensors  are described using the $H \times W \times C$ convention for clarity, without implying a particular physical memory layout.
+	
+	\subsection{Main components of a CNN}
+	
+	Even if \gls{CNN} architectures can differ considerabily, there are some commonly used operations.
+	
+	\paragraph{Convolutional layers.}
+	
+	These layers apply learnable filters to local regions of the input. Their goal is to extract spatial patterns and produce new feature maps.
+	The same filter parameters are reused at different positions, a property known as \emph{parameter sharing}.
+	
+	\paragraph{Activation functions.}
+	
+	Convolutional layers are usually followed by non-linear activation functions. Without non-linearity, a sequence of linear transformations could be represented by a single linear transformation, limiting the expressing capabilities of the network.
+	
+	A commonly used function is the Rectified Linear Unit (\gls{ReLU}), that is defined as
+	
+	\begin{equation}
+		\operatorname{ReLU}(x) = \max(0, x).
+	\end{equation}
+	
+	With the activation functions, the network is able to represent non-linear relationships between its input and output.
+	
+	\paragraph{Pooling and downsampling.}
+	
+	Pooling operations reduce the spatial resolution of feature maps by aggregating information from local regions. For example, max pooling selects the largest value within a specified window, while average pooling computes the mean.
+	
+	Spatial downsampling can also be obtained using convolutional layers with a stride greater than one. 
+	Reducing spatial dimensions decreases the number of elements processed by subsequent layers, although it also reduces the spatial detail available in the representation.
+	
+	\paragraph{Normalisation.}
+	
+	Normalisation operations are used to improve the behaviour of neural network training.
+	Batch normalisation, for example, normalises intermediate activations using statistics associated with the training process, together with learnable scaling and shifting parameters.
+	
+	During inference, these operations use stored statistics rather than the statistics of the current training batch. In some implementations, their effect can be incorporated into the parameters of a preceding convolutional layer.
+	
+	\paragraph{Residual connections.}
+
+	Some \gls{CNN} architectures also use connections that skip one or more processing layers. A residual block can be expressed as
+	
+	\begin{equation}
+		Y = F(X) + X,
+	\end{equation}
+	
+	when the tensor dimensions are compatible.
+	
+	These connections allow information to pass directly between different parts of a network and have become common in deep convolutional architectures.
+	\newline
+	The combination of these operations determine the structure of a \gls{CNN}. In this case, convolutional layers are specifically important for the present work because they account for a significant portion of the arithmetic operations and data movement in many convolutional architectures.\cite{Goodfellow-et-al-2016}
+	
+	\section{Standard convolution}
+	\label{sec:standard-convolution}
+	
+	A standard convolutional layer performs spatial filtering and channel combination within the same operation.
+	
+	Each output channel is associated with a filter extending across all the input channels. This filter is applied repeatedly at different spatial positions, producing an output feature map. Multiple filters are used when the layer must generate multiple output channels.
+	
+	To describe this operation mathematically, consider an input tensor
+	
+	\begin{equation}
+		X \in \mathbb{R}^{H_{\mathrm{in}}
+			\times W_{\mathrm{in}}
+			\times C_{\mathrm{in}}},
+	\end{equation}
+	
+	and a collection of convolutional weights
+	
+	\begin{equation}
+		K \in \mathbb{R}^{K_h \times K_w
+			\times C_{\mathrm{in}}
+			\times C_{\mathrm{out}}},
+	\end{equation}
+	
+	where $K_h$ and $K_w$ are the spatial dimensions of each filter, $C_{\mathrm{in}}$ is the number of input channels, and $C_{\mathrm{out}}$ is the number of output channels.
+	
+	Each output filter contains $K_h K_w C_{\mathrm{in}}$ weights.
+	
+	\subsection{Mathematical formulation}
+	
+	For a convolution with stride of one and no dilation, the output value at spatial position $(h, w)$ and output channel $n$ can be expressed as
+	
+	\begin{equation}
+	\label{eq:standard-convolution}
+	\begin{split}
+		Y[h, w, n] = b[n] +
+			\sum_{i = 0}^{K_h - 1} \,
+			\sum_{j = 0}^{K_w - 1} \,
+			\sum_{c = 0}^{C_{\mathrm{in}} - 1}
+			K[i, j, c, n] \,
+			X[h + 1, w + j, c],
+	\end{split}
+	\end{equation}
+	
+	where $b[n]$ is an optional bias associated with output channel $n$.
+	
+	This equation assumes that all referenced input coordinates are valid. Padding and more general stride configurations are considered in the next subsection.
+
+	For every spatial position, the operation multiplies the input values by the corresponding filter weights and accumulates the products. This accumulation is extended both across the spatial dimensions of the kernel and across all the input channels.
+	
+	On a side note, the operation that is commonly called \emph{convolution} in deep learning fields is actually a cross-correlation, since the filter coefficients are not reversed before being applied. 
+	Most deep learning libraries, however, use the term convolution, and this convention is followed throughout this thesis.\cite{Goodfellow-et-al-2016, dumoulin2018guideconvolutionarithmeticdeep}
+	
+	An important consequence of this formulation is that each output channel can combine information that is from every input channel. This way, the convolution performs spatial filtering and channel mixing together.
+	
+	\subsection{Kernel size, stride, padding, and dilation}
+	
+	The shape of the output of a convolutional layer depends on several parameters.
+	
+	The \emph{kernel size} specifies the spatial dimension of the filter. The most widely used examples are $3 \times 3$ and $5 \times 5$ kernels. Larger kernels cover a wider region of the input but they generally require more arithmetic operations and parameters.
+	
+	The \emph{stride} determines the distance between two consecutive filter positions. A stride of one moves the filter by one element at a time. A larger stride skips positions and usually produces a smaller output.
+	
+	The \emph{padding} describes additional elements placed around the input borders. Zero padding is commonly used to control the spatial dimension of the output and allows filters to operate near the edges.
+	
+	The \emph{dilation} adds spacing between the positions sampled by the filter. For a kernel of size $K_h \times K_w$ and dilation factors $D_h$ and $D_w$, the actual kernel dimensions become
+	
+	\begin{equation}
+		K_h^{\mathrm{actual}} = D_h(K_h - 1) + 1,
+	\end{equation}
+	
+	\begin{equation}
+		K_w^{\mathrm{actual}} = D_w(K_w - 1) + 1.
+	\end{equation}
+	
+	Assuming symmetric padding of $P_h$ elements along the height and $P_w$ elements along the width, the output dimensions are
+	
+	\begin{equation}
+		\label{eq:conv-output-height}
+		H_{\mathrm{out}} = 
+			\left\lfloor
+			\frac{H_{\mathrm{in}} + 2 P_h - K_h^{\mathrm{actual}}}{S_h}
+			\right\rfloor + 1,
+	\end{equation}
+	
+	\begin{equation}
+		\label{eq:conv-output-width}
+		W_{\mathrm{out}} = 
+		\left\lfloor
+		\frac{W_{\mathrm{in}} + 2 P_w - K_w^{\mathrm{actual}}}{S_w}
+		\right\rfloor + 1,
+	\end{equation}
+	
+	where $S_h$ and $S_w$ are the stride values.
+	Equations \ref{eq:conv-output-height} and \ref{eq:conv-output-width} assume that the actual kernel fits within the padded input.\cite{dumoulin2018guideconvolutionarithmeticdeep}
+	
+	For example, consider an input of spatial dimensions $5 \times 5$, a $3 \times 3$ kernel, padding of one element of every side, dialtion equal to one, and stride equal to two.
+	The output height is 
+	
+	\begin{equation}
+		H_{\mathrm{out}} = 
+		\left\lfloor
+		\frac{5 + 2 - 3}{2}
+		\right\rfloor + 1 = 3.
+	\end{equation}	
+	
+	The same calculation is applied to the width, resulting in a $3 \times 3$ output feature map for each filter.
+	
+	For an odd-sized kernel, unit stride and padding equal to half the kernel size minus one half, the output preserves the input's spatial dimensions.
+	For example, a $3 \times 3$ kernel with unit stride and one element of padding produces an output with the same height and width as the input.
+	
+	In this chapter, the term \emph{padding} is used to describe and extension of a feature map at its spatial boundaries. It should not be confused with memory padding or alignment, when unused bytes may be introduced to satisfy a particular data layout or transfer granularity.
+	
+	\subsection{Parameters and computational cost}
+	
+	The computational requirements of a convolutional layer depend on the dimensions of the kernel, the number of channels, and the output feature map size. While ignoring the optional bias values, the number of learnable weights of a standard convolution is 
+	
+	\begin{equation}
+		\label{eq:standard-parameters}
+		P_{\mathrm{std}} = K_h K_w C_{\mathrm{in}} C_{\mathrm{out}}.
+	\end{equation}
+	
+	For each output element, the convolution accumulates $K_h K_w C_{\mathrm{in}}$ products.
+	
+	If one multiplication followed by its accumulation is counted as a multiply-accumulate (\gls{MAC}) operation, the theoretical operation count is
+	
+	\begin{equation}
+		\label{eq:standard-macs}
+		M_{\mathrm{std}} = H_{\mathrm{out}} W_{\mathrm{out}} K_h K_w C_{\mathrm{in}} C_{\mathrm{out}}.
+	\end{equation}
+	
+	The equation \ref{eq:standard-macs} describes the typical dense computation without taking advantage of spacial weight values or omitting operations involving padding elements.
+	
+	For example, consider a $3 \times 3$ convolution with $32$ input channels and $64$ output channels. The number of weights is
+	
+	\begin{equation}
+		P_{\mathrm{std}} = 3 \cdot 3 \cdot 32 \cdot 64 = 18\,432.
+	\end{equation}
+	
+	If the output feature map has spatial dimensions $32 \times 32$, the number of \gls{MAC} operations becomes
+	
+	\begin{equation}
+		M_{\mathrm{std}} = 32 \cdot 32 \cdot 18\,432 = 18\,874\,368.
+	\end{equation}
+	
+	These results show why the number of channels can have an impact on the cost of a convolutional layer. The parameter count is proportional to the product of the input and output channel counts, while the arithmetic cost scales with the number of output spatial positions.
+	
+	The actual execution time depends on some additional factors, including memory access, data layout, parallelism, and the hardware implementation.
+	
+	\subsection{Convolution as matrix multiplication}
+	
+	Convolutions can also be represented in terms of matrix multiplication, which is especially relevant for accelerators designed around dense matrix operations.
+	
+	One common transformation, called \emph{\texttt{im2col}}, rearranges the input regions covered by the convolutional filters into a matrix.
+	Each spatial output position corresponds to a flattened input patch containing $K_h K_w C_{\mathrm{in}}$ elements.
+	
+	If 
+	
+	\begin{equation}
+		N = H_{\mathrm{out}} W_{\mathrm{out}},
+	\end{equation}
+	
+	and
+	
+	\begin{equation}
+		R = K_h K_w C_{\mathrm{in}},
+	\end{equation}
+	
+	the input patches can be rearranged into a matrix
+	
+	\begin{equation}
+		A \in \mathbb{R}^{N \times R}.
+	\end{equation}
+	
+	The convolutional filters can be flattened into a weight matrix
+	
+	\begin{equation}
+		B \in \mathbb{R}^{R \times C_{\mathrm{out}}}.
+	\end{equation}
+	
+	Ignoring the bias and activation functions, the convolution can be expressed as
+	
+	\begin{equation}
+			\label{eq:conv-gemm}
+			Y_{\mathrm{mat}} = AB,
+	\end{equation}
+	
+	with
+	
+	\begin{equation}
+		Y_{\mathrm{mat}} \in \mathbb{R}^{N \times C_{\mathrm{out}}}.
+	\end{equation}
+	
+	The resulting matrix can be reshaped into the output feature map.
+	
+	This representation makes convolution compatible with General Matrix Multiplication (\gls{GEMM}) implementations, for which highly optimised software libraries and specialised hardware units are available.\cite{howard2017mobilenetsefficientconvolutionalneural}
+	
+	However, representing all the input matrix patches may duplicate input elements because neighbouring often overlap. This can increase the amout of temporary storage and data movement required. 
+	Alternative implementations	may generate pathes incrementally or use other data layouts to avoid materialising the entire transformed matrix.
+	
+	A $1 \times 1$ convolution is a particularly simple case: each spatial position already corresponds to a vector of input channels, so the operation can be interpreted directly as a matrix multiplication across the channel dimension.
+	
+	This relationship between convolutions and matrix multiplications is fundamental when considering their execution on specialised accelerators.
+	
+	\section{Depthwise separable convolution}
+	\label{sec:depthwise-separable}
+	
+	The computational cost of standard convolution has motivated research into alternative approaches that reduce the number of parameters and arithmetic operations.
+	
+	One of these approaches is the depthwise separable convolution, which separates spatial filtering from the combination of information across channels. 
+	In its most used version, this operation consists of two distinct and consecutive stages: a depthwise convolution followed by a pointwise convolution.
+	
+	The formulation below assumes a depth multiplier of one, meaning that each input channel produces one depthwise output channel. This configuration is the one used in the original MobileNet architecture and is also relevant to the experimental workloads presented in this thesis.\cite{howard2017mobilenetsefficientconvolutionalneural}
+	
+	\subsection{Depthwise convolution}
+	
+	A depthwise convolution applies an independent spatial filter to each input channel.
+	While in a typical convolution each output channel combines information from all input channels, the depthwise operation processes all channels separately.
+	
+	For an input tensor with $C_{\mathrm{in}}$ channels and a kernel of size $K_h \times K_w$, the depthwise weight tensor is
+	
+	\begin{equation}
+		K_{\mathrm{dw}} \in \mathbb{R}^{K_h \times K_w \times C_{\mathrm{in}}}.
+	\end{equation} 
+	
+	Using stride of one and no dilation for simplicity, the output of the depthwise operation is 
+	
+	\begin{equation}
+		\label{eq:depthwise-convolution}
+		\begin{split}
+			Z[h, w, c] = \sum_{i=0}^{K_h-1}\,\sum_{j=0}^{K_w-1}\, K_{\mathrm{dw}}[i, j, c]\, X[h+i, w+j, c].
+		\end{split}
+	\end{equation}
+	
+	Each value $Z[h,w,c]$ depends only on the corresponding input channel $c$. 
+	As a result, the number of depthwise output channel is equal to the number of input channels if the depth multiplier is one.	
+	
+	The depthwise operations performs spatial filtering, but it does not directly mix information from different channels. 
+	This property reduces its computational requirements considerabily, since each filter contains only $K_h\, K_w$ weights instead of $K_h\, K_w\, C_{\mathrm{in}}$ weights.
+	
+	The number of depthwise parameter is
+	
+	\begin{equation}
+		\label{eq:depthwise-paramters}
+		P_{\mathrm{dw}} = K_h\, K_w\, C_{\mathrm{in}}.
+	\end{equation}
+	
+	While the corresponding number of \gls{MAC}s is
+	
+	\begin{equation}
+		\label{eq:depthwise-macs}
+		M_{\mathrm{dw}} = H_{\mathrm{out}}\, W_{\mathrm{out}}\, K_h\, K_w\, C_{\mathrm{in}}.
+	\end{equation}
+	
+	A more general depthwise convolution could use a depth multiplier greater than one. In this case, several spatial filters are associated with each input channel and the number of output channels become the product of the input channel count and the depth multiplier.
+	
+	\subsection{Pointwise convolution}
+	
+	Depthwise convolution only processes channels independently, therefore an additional operation is required to combine their information. This is performed by the pointwise convolution, which uses $1 \times 1$ filters.
+	
+	Despite the limited spatial size, a pointwise filter extends across the entire channel dimension of the input. This way, it can combine the values produced by different depthwise filters at the same spatial position.
+	
+	For a depthwise output tensor with $C_{\mathrm{in}}$ channels, a pointwise convolution producing $C_{\mathrm{out}}$ channels uses a pointwise weight matrix
+	
+	\begin{equation}
+		K_{\mathrm{pw}} \in \mathbb{R}^{C_{\mathrm{in}} \times C_{\mathrm{out}}},
+	\end{equation}
+	
+	and its output can be written as
+	
+	\begin{equation}
+		\label{eq:pointwise-convolution}
+		Y[h,w,n] = \sum_{c=0}^{C_{\mathrm{in}}-1} K_{\mathrm{pw}}[c,n]\,Z[h,w,c],
+	\end{equation}
+	
+	where bias and additional operations are omitted for simplicity and readability.
+	
+	The number of pointwise paremeters is
+	
+	\begin{equation}
+		\label{eq:pointwise-parameters}
+		P_{\mathrm{pw}} = C_{\mathrm{in}}\,C_{\mathrm{out}}.
+	\end{equation}
+	
+	Since one output value is computed for each spatial position and output channel, the operation count is
+	
+	\begin{equation}
+		\label{pointwise-macs}
+		M_{\mathrm{pw}} = H_{\mathrm{out}}\, W_{\mathrm{out}}\, C_{\mathrm{in}}\, C_{\mathrm{out}}.
+	\end{equation} 
+	
+	The pointwise stage can be understood as a matrix multiplication executed across the channel dimension.
+	
+	Even if the depthwise operation has a low arithmetic cost, the pointwise stage could still require a substantial number of operations when the number of channels is large.
+	This observation becomes extremely relevant when dealing with hardware accelerators optimised for dense matrix multiplication.
+	
+	\subsection{Comparison with standard convolution}
+	
+	Combining the depthwise and pointwise stages gives the total amout of parameters
+	
+	\begin{equation}
+		\label{eq:separable-parameters}
+		P_{\mathrm{sep}} = K_h\, K_w\, C_{\mathrm{in}} + C_{\mathrm{in}}\, C_{\mathrm{out}}.
+	\end{equation}
+	
+	In a similar way, the number of \gls{MAC} operations is
+	
+	\begin{equation}
+		\label{eq:separable-macs}
+		\begin{split}
+			M_{\mathrm{sep}} = H_{\mathrm{out}}\, W_{\mathrm{out}}\, (&K_h\, K_w\, C_{\mathrm{in}} + C_{\mathrm{in}}\, C_{\mathrm{out}}).
+		\end{split}
+	\end{equation}
+	
+	The depthwise and pointwise stages are assumed to operate on the same output spatial dimensions. This is appropriate for the standard depthwise-pointwise decomposition, in which spatial downsampling, if present, happens during the depthwise stage.
+	
+	For a square kernel of size $K\times K$, the ratio between the separable and standard convolutional cost becomes
+	
+	\begin{equation}
+		\label{eq:separable-ratio}
+		\begin{split}
+			\frac{M_{\mathrm{sep}}}{M_{\mathrm{std}}} = \frac{K^2\, C_{\mathrm{in}} + C_{\mathrm{in}} \,C_{\mathrm{out}}}{K^2\, C_{\mathrm{in}}\, C_{\mathrm{out}}} = \frac{1}{C_{\mathrm{out}}} + \frac{1}{K^2}.
+		\end{split}
+	\end{equation}
+	
+	This ratio does not depend on the spatial dimensions of the feature map, since they appear as a common factor in both expressions. The reduction is particularly significant for larger values of $C_{\mathrm{out}}$
+	
+	As an example, consider the same configuration discussed in the previous section
+	
+	\begin{equation}
+		K=3,\qquad C_{\mathrm{in}}=32,\qquad C_{\mathrm{out}} = 64.
+	\end{equation}
+	
+	A standard convolution requires 
+	
+	\begin{equation}
+		P_{\mathrm{std}} = 3^2 \cdot 32 \cdot 64 = 18\,432
+	\end{equation}
+	
+	weights.
+	
+	The depthwise stage instead requires
+	
+	\begin{equation}
+		P_{\mathrm{dw}} = 3^2 \cdot 32 = 288
+	\end{equation}
+	
+	weights, while the pointwise stage requires
+	
+	\begin{equation}
+		P_{pw} = 32 \cdot 64 = 2\,048.
+	\end{equation}
+	
+	The total becomes
+	
+	\begin{equation}
+		P_{\mathrm{sep}} = 288 + 2\,048 = 2\,336.
+	\end{equation}
+	
+	This way, the separable representation utilises approximately $87.3\%$ fewer weights and requires approximately $7.9$ times fewer \gls{MAC} operations under these assumptions.
+	
+	\begin{table}[htbp]
+		\centering
+		\caption{Comparison between standard and depthwise separable convolution for a $3\times 3$ kernel, $32$ input channels, $64$ output channels, and a $32\times 32$ output feature map. Bias and auxilary operations are excluded from the calculations.}
+		\label{tab:conv-comparison}
+		\begin{tabular}{|l|r|r|}
+			\hline
+			\textbf{Operation} & \textbf{Parameters} & \textbf{MACs} \\
+			\hline
+			Standard convolution & 18\,432 & 18\,874\,468 \\
+			\hline
+			Depthwise convolution & 288 & 294\,912 \\
+			\hline
+			Pointwise convolution & 2\,048 & 2\,097\,152 \\
+			\hline
+			Depthwise + pointwise & 2\,336 & 2\,392\,064 \\
+			\hline
+		\end{tabular}
+	\end{table}
+	
+	Note that these reductions are theoretical properties of the operation. They do not indicate how much faster the separable implementation will execute on a particular processor or accelerator.
+	
+	Depthwise separable convolution introduces a more restricted form of spacial and channel interaction than standard convolution. Therefore, it should be considered an alternative architectural design rather than an exact algebraic replacement. In addition, real implementations usually introduce other operations, such as normalisation, and non-linear activation functions, between or after the two stages. These operations could affect both the resulting network function and its execution cost.
+	
+	\subsection{Grouped convolution and diagonal weights}
+	
+	Depthwise separable convolution can also be interpreted as a special case of grouped convolution.
+	
+	In a grouped convolution, the input channels are divided into separate groups, and filters within a group operate only on the channels belonging to that group.
+	When the number of groups equals the number of input channels, each group contains a single channel. With a depth multiplier of one, this corresponds to the depthwise convolution.
+	
+	For a standard convolution, each spatial position of the kernel is associated with a weight matrix that links input channels and output channels. 
+	For a depthwise convolution with an equal number of input and output channels, the channel interactions at each kernel position can be represented by a diagonal matrix.
+	
+	Consider a kernel position $(i, j)$ and a depthwise layer containing $C$ channels. Its corresponding matrix is
+	
+	\begin{equation}
+		D_{i, j} = 
+			\begin{pmatrix}
+				w_{i,j,0} & 0 & \cdots & 0 \\
+				0 & w_{i,j,1} & \cdots & 0 \\
+				\vdots & \vdots & \ddots & \vdots \\
+				0 & 0 & \cdots & w_{i, j, C-1}
+			\end{pmatrix}.
+	\end{equation}
+	
+	If the matrix is stored using a dense representation, it contains $C^2$ elements, even though only $C$ of them are needed for the operation. A compact representation could instead store only the diagonal values, requiring $C$ elements per kernel position.
+	
+	For a depthwise convolution with a $K \times K$ kernal, the compact representation requires
+	
+	\begin{equation}
+		P_{\mathrm{compact}} = K^2\,C
+	\end{equation}
+	
+	stored elements, while with an explicit dense reprensentation it would require
+	
+	\begin{equation}
+		P_{\mathrm{dense}} = K^2\,C^2
+	\end{equation}
+	
+	elements.
+	
+	For example, with $C=16$ channels and a $3 \times 3$ kernel, the compact representation contains
+	
+	\begin{equation}
+		3^2 \cdot 16 = 144
+	\end{equation}
+	
+	values, compared to 
+	
+	\begin{equation}
+		3^2 \cdot 16^2 = 2\,304
+	\end{equation}
+	
+	elements in the explicit dense representation. 
+	With 8-bit weights, these correspond to 144 and 2\,304 bytes, respectively.
+	
+	\subsection{Data movement and intermediate results}
+	
+	When considering the computational savings of depthwise separable convolutions, we must also take account of their data movement requirements.
+	
+	The depthwise stage reads an input tensor and produces an intermediate feature map. The pointwise stage than reads that intermediate result and combines its channels.
+	
+	If the depthwise output has dimensions
+	
+	\begin{equation}
+		H_{\mathrm{out}} \times W_{\mathrm{out}} \times C_{\mathrm{in}}
+	\end{equation}
+	
+	and each stored values occupies $b$ bytes, the size of intermediate tensor is
+	
+	\begin{equation}
+		\label{eq:intermediate-size}
+		S_{\mathrm{intermediate}} = H_{\mathrm{out}}\,W_{\mathrm{out}}\,C_{\mathrm{in}}\,b.
+	\end{equation}
+	
+	If the intermediate result is written to an external memory and then read back, the two transfers account a total of 
+	
+	\begin{equation}
+		T_{\mathrm{intermediate}} = 2\,S_{\mathrm{intermediate}}
+	\end{equation}
+	
+	bytes, assuming that each value is written and reaad exactly once and ignoring other additional transfers introduced by other implementation details. If the pointwise stage could consume data directly from on-chip memory it could avoid these external transfers. However, implementing something like this depends on available memory capacity, the organisation of the computation, and the synchronisation between processing units.
+	
+	Other costs could also be relevant. For example, the depthwise and pointwise stages can have different degrees of parallelism and different memory access patterns. As a result, an operator with fewer arithmetic operations does not mean that it is faster in every implementation. This distinction between arithmetic complexity, date representation, and memory traffic is particularly relevant when evaluating the execution of convolution of specialised hardware accelerators.
+	
+	\section{Depthwise convolution in modern nerual networks}
+	\label{sec:depthwise-architectures}
+	
+	Depthwise separable convolutions are used in several neural network architectures designed to balance accuracy with computational cost.
+	However, the structure of these operations is not identical across all models. Their kernel dimensions, number of channels, spatial resolutions, and extra operations can vary considerably.
+	
+	This section introduces three relevant architecture: MobileNet, Xception, and EfficientNet. Their difference provides useful examples of the different types of workload that could be encountered when dealing with depthwise convolutions.
+	
+	\subsection{MobileNet}
+	
+	MobileNet was introduced as a family of lightweight convolutional neural networks intended for mobile and embedded vision applications.\cite{howard2017mobilenetsefficientconvolutionalneural}
+	The original architecture, commonly known as MobileNetV1, is built primarly from depthwise separable convolutions. After an initial standard convolution, most of the network is organised as a sequence of depthwise $3 \times 3$ convolutions followed by pointwise $1 \times 1$ convolutions.
+	
+	The depthwise stages executes spatial filtering, while the pointwise stages control the number of output channels and combine information across the channels. In the original design, batch normalisation and \gls{ReLU} activations were used after both stages.
+	As the netowork progresses, the spatial resolution is gradually reduced, while the number of channels generally increases.
+	
+	For example, the reference architecture with a $244 \times 244$ RGB input starts with a standard convolution producing 32 channels at a spatial resolution of $122 \times 122$. This is followed by a depthwise convolution with 32 channels and a pointwise convolution producing 64 channels. A successive depthwise convolution utilises stride of two to reduce the spatial size to $56 \times 56$, after which a pointwise convolution produces 128 channels.
+	
+	Deeper stages use an higher number of channels, including 256, 512, and 1024 channels. The original architecture also contains repeated depthwise-pointwise blocks operating on feature maps with 512 channels.\cite{howard2017mobilenetsefficientconvolutionalneural}
+	
+	MobileNetV1 introduces two hyperparameters for adjusting the complexity of the network. The \emph{width multiplier}, usually denoted as $\alpha$, scales the number of channels in the network, while the \emph{resolution multiplier}, denoted as $\rho$, reduces the spatial resolution of the input and the corresponding internal feature maps. 
+	These parameters make possible to have different configurations of the same general architecture to target different computational requirements.
+	
+	For the present work, MobileNetV1 is of interest because it provides a simple and consistent collection of depthwise-pointwise blocks with different number of channels and spatial dimensions. However, this first generation of MobileNet is not representative of all later MobileNet architectures.
+	
+	MobileNetV2 introduced \emph{inverted residual} blocks with \emph{linear bottlenecks}. In these blocks, a pointwise convolution first expands the channel dimension, then a depthwise convolution executes spatial filtering on the expanded representation, and finally a second pointwise convolution projects the result to a smaller number of output channels.\cite{8578572}
+	
+	This structured is different from the simple depthwise-pointwise sequence of MobileNetV1 and introduces additional intermediate data and channel configurations that must be taken account of when analysing its execution.
+	
+	\subsection{Xception}
+	
+	Xception, proposed by Fran\c{c}ois Chollet, is another convolutional neural network architecture based on depthwise separable convolutions.\cite{Chollet_2017_CVPR} Its development was motivated by the idea that spatial correlations between channels can be modelled separately.
+	
+	The architecture can be interpreted as an extension of the design principles underlying Inception networks, in which different operations are used to elaborate different parts of the input.
+	
+	In the original paper, Xception contains 36 convolutional layers organised into 14 modules. 
+	Its feature extraction structure is divided into three parts: an entry flow, a middle flow, and an exit flow. 
+	The middle flow contains a sequence of modules that is repeated eight times. Residual connectionsare used throughout most of the network.
+	
+	The depthwise separable convolution is a fundamental component of this architecture, allowing spatial filtering and channel mixing to be expressed as distinct operations.
+	
+	The simplified Inception interpretation described by Chollet considers channel mixing through $1 \times 1$ convolutions and then applies spatial filtering to individual channels or channel groups. Meanwhile, the typical depthwise separable operator executes the depthwise stage first and the pointwise stage afterwards.
+	
+	The original paper also discusses the role of non-linear activations between the two operations so that they should not be assumed to be interchangable in arbitrary networks.
+	
+	Xception has relevance on the work presented in this thesis because it demonstrates that depthwise separable convolutions can be used as the central building blocks of deep architecture, rather than isolated replacements for typical convolutions.
+	Its combination of separable layers, residual connections, and different feature map dimensions also provides different execution scenarios than a simple depthwise-pointwise case.
+	
+	\subsection{EfficientNet}
+	
+	EfficientNet is a family of convolutional neural networks introduced with the goal of reaching a better balance between model accuracy and computational resources.\cite{pmlr-v97-tan19a} 
+	The central idea of EfficientNet is \emph{compound scaling}: instead of increasing only the depth, width, or input resolution of a network, these dimensions are adjusted together according to a scaling strategy.
+	
+	The original family begins from a baseline architecture named EfficientNet-B0, which is then scaled to obtain larger configurations.
+	The main computational building blocks of EfficientNet-B0 are Mobile Inverted Bottleneck Convolution (\gls{MBConv}), related to the inverted residual structure introduced in MobileNetV2.\cite{8578572}
+	
+	An MBConv block usually utilises a pointwise convolution to expand the number of channels, followed by a depthwise convolution and another pointwise convolution to project the results to the requested output dimension. 
+	With the expansion stage, the depthwise operation can process a representation with more channels than those presented at the input or output of the block.
+	
+	EfficientNet also introduces squeeze-and-excitation operations into its \gls{MBConv} blocks. This mechanism utilises global information obtained from the feature maps to calculate scaling factors dependent on the channels. These factors are then applied to reweight the channel activations.\cite{8578843}
+	As a consequence, an \gls{MBConv} block may contain additional operations beside the depthwise and pointwise convolutions, including non-linear activations, normalisation, and channel recalibration.
+	
+	The expansion ratio also varies between blocks. For example, the baseline contains \gls{MBConv}1 blocks, with an expansion factor of one, and \gls{MBConv}6 blocks, which use an expansion factor of six.
+	Table~\ref{tab:efficientnet-stages} summarises the main \gls{MBConv} stages of EfficientNet-B0 as reported in its original publication.
+	
+	\begin{table}[htbp]
+		\centering
+		\caption{Main MBConv stages of EfficientNet-B0.
+		Resolution refers to the stage input;
+		channels represent the stage output.
+		Adapted from \cite{pmlr-v97-tan19a}.}
+		\label{tab:efficientnet-stages}
+		\begin{tabular}{|c|l|c|r|r|}
+			\hline
+			\textbf{Stage} & \textbf{Block} & \textbf{Resolution} & \textbf{Channels} & \textbf{Repeats} \\
+			\hline
+			2 & MBConv1, $3\times3$ & $112\times112$ & 16 & 1 \\
+			3 & MBConv6, $3\times3$	& $112\times112$ & 24 & 2 \\
+			4 & MBConv6, $5\times5$	& $56\times56$ & 40 & 2 \\
+			5 & MBConv6, $3\times3$	& $28\times28$ & 80 & 3 \\
+			6 & MBConv6, $5\times5$	& $14\times14$ & 112 & 3 \\
+			7 & MBConv6, $5\times5$	& $14\times14$ & 192 & 4 \\
+			8 & MBConv6, $3\times3$	& $7\times7$ & 320 & 1 \\
+			\hline
+		\end{tabular}
+	\end{table}
+	
+	The number of channels in the table refer to the stage output, not necessarily to the number of channels processed by each internal depthwise convolution.
+	For \gls{MBConv} blocks with an expansion factor greater than one, the depthwise stage operates on the expanded channel representation.
+	This distinction is of great relevance when estimating arithmetic cost and memory requirements for individual operators.
+	
+	For example, a $5\times 5$ depthwise convolution requires 25 weights per processed channel and a $3\times3$ depthwise convolution would require 9 of them.
+	
+	EfficientNet provides a useful set of workloads for studying how the dimension of the kernel, the expansion of the channel, and the depth of the network could affect the cost of convolutional operations.
+	
+	\subsection{Implications for hardware evaluation}
+
+	The different architectures discussed above in this section describe some important characteristics of depthwise convolutional workloads.
+	
+	First, the number of channels varies considerably between different layers and models.
+	
+	Second, spatial resolutions decrease in many architectures, changing the number of output elements and, as a consequence, the computational cost of each individual layer.
+	
+	Third, depthwise kernel sizes are not always the same. While MobileNetV1 mostly utilises $3\times3$ depthwise filters, EfficientNet also includes $5\times5$ filters.
+	
+	Finally, the operations related to depthwise convolution could be different based on the architecture.
+	Simple depthwise-pointwise sequences coexist with more complex blocks that could contain expansion layers, projections, residual connections, and channel recalibration.
+	When evaluating the execution of these operations on a hardware accelerator, it is important to consider not only the arithmetic cost of a single convolution, but also other properties, such as he spatial dimensions of the input and output feature maps, the number of channels processed, the dimension of the kernel, the storage format of the weights, and the amount of intermediate data generated.
+	
+	The following chapter introduces the architecture and programming model of \gls{VTA}, providing the basis for studying how these convolutional operations can be represented and executed on a programmable tensor accelerator.
+	
+	\chapter{TODO: capitolo su vta}
+	
+
 	\backmatter
  	\bibliographystyle{unsrt}
 	\bibliography{references}
