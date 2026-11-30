@@ -143,7 +143,7 @@
 	\section{Convolutional Neural Networks}
 	\label{sec:cnn}
 	
-	Convolutional Neural Networks (\gls{CNN}s) are a type of neural networks especially suited to processing data with a spatial structure, such as images. Their defining characteristic is the utilisation of convolutional operations to extract information from local regions of the input data, while reusing the same parameters across different spacial positions.
+	Convolutional Neural Networks (\gls{CNN}s) are a type of neural networks especially suited to processing data with a spatial structure, such as images. Their defining characteristic is the utilisation of convolutional operations to extract information from local regions of the input data, while reusing the same parameters across different spatial positions.\cite{726791}
 	
 	Differently from fully connected layers, where each output neuron receives information from every element of the input, a convolutional layer processes local neighbourhoods. This allows the network to exploit spatial relationships without needing a separate set of parameters for each position of the input.
 	
@@ -215,7 +215,7 @@
 	\paragraph{Normalisation.}
 	
 	Normalisation operations are used to improve the behaviour of neural network training.
-	Batch normalisation, for example, normalises intermediate activations using statistics associated with the training process, together with learnable scaling and shifting parameters.
+	Batch normalisation, for example, normalises intermediate activations using statistics associated with the training process, together with learnable scaling and shifting parameters.\cite{pmlr-v37-ioffe15}
 	
 	During inference, these operations use stored statistics rather than the statistics of the current training batch. In some implementations, their effect can be incorporated into the parameters of a preceding convolutional layer.
 	
@@ -231,7 +231,7 @@
 	
 	These connections allow information to pass directly between different parts of a network and have become common in deep convolutional architectures.
 	\newline
-	The combination of these operations determine the structure of a \gls{CNN}. In this case, convolutional layers are specifically important for the present work because they account for a significant portion of the arithmetic operations and data movement in many convolutional architectures.\cite{Goodfellow-et-al-2016}
+	The combination of these operations determine the structure of a \gls{CNN}. In this case, convolutional layers are specifically important for the present work because they account for a significant portion of the arithmetic operations and data movement in many convolutional architectures.\cite{Goodfellow-et-al-2016, He_2016_CVPR}
 	
 	\section{Standard convolution}
 	\label{sec:standard-convolution}
@@ -391,7 +391,7 @@
 	
 	Convolutions can also be represented in terms of matrix multiplication, which is especially relevant for accelerators designed around dense matrix operations.
 	
-	One common transformation, called \emph{\texttt{im2col}}, rearranges the input regions covered by the convolutional filters into a matrix.
+	One common transformation, called \emph{\texttt{im2col}}, rearranges the input regions covered by the convolutional filters into a matrix.\cite{chellapilla:inria-00112631}
 	Each spatial output position corresponds to a flattened input patch containing $K_h K_w C_{\mathrm{in}}$ elements.
 	
 	\begin{figure}[htbp]
@@ -714,7 +714,7 @@
 	
 	bytes, assuming that each value is written and reaad exactly once and ignoring other additional transfers introduced by other implementation details. If the pointwise stage could consume data directly from on-chip memory it could avoid these external transfers. However, implementing something like this depends on available memory capacity, the organisation of the computation, and the synchronisation between processing units.
 	
-	Other costs could also be relevant. For example, the depthwise and pointwise stages can have different degrees of parallelism and different memory access patterns. As a result, an operator with fewer arithmetic operations does not mean that it is faster in every implementation. This distinction between arithmetic complexity, date representation, and memory traffic is particularly relevant when evaluating the execution of convolution of specialised hardware accelerators.
+	Other costs could also be relevant. For example, the depthwise and pointwise stages can have different degrees of parallelism and different memory access patterns. As a result, an operator with fewer arithmetic operations does not mean that it is faster in every implementation. This distinction between arithmetic complexity, date representation, and memory traffic is particularly relevant when evaluating the execution of convolution of specialised hardware accelerators.\cite{8114708}
 	
 	\section{Depthwise convolution in modern neural networks}
 	\label{sec:depthwise-architectures}
@@ -738,7 +738,7 @@
 	The depthwise stages executes spatial filtering, while the pointwise stages control the number of output channels and combine information across the channels. In the original design, batch normalisation and \gls{ReLU} activations were used after both stages.
 	As the netowork progresses, the spatial resolution is gradually reduced, while the number of channels generally increases.
 	
-	For example, the reference architecture with a $224 \times 224$ RGB input starts with a standard convolution producing 32 channels at a spatial resolution of $122 \times 122$. This is followed by a depthwise convolution with 32 channels and a pointwise convolution producing 64 channels. A successive depthwise convolution utilises stride of two to reduce the spatial size to $56 \times 56$, after which a pointwise convolution produces 128 channels.
+	For example, the reference architecture with a $224 \times 224$ RGB input starts with a standard convolution producing 32 channels at a spatial resolution of $112 \times 112$. This is followed by a depthwise convolution with 32 channels and a pointwise convolution producing 64 channels. A successive depthwise convolution utilises stride of two to reduce the spatial size to $56 \times 56$, after which a pointwise convolution produces 128 channels.
 	
 	Deeper stages use an higher number of channels, including 256, 512, and 1024 channels. The original architecture also contains repeated depthwise-pointwise blocks operating on feature maps with 512 channels.\cite{howard2017mobilenetsefficientconvolutionalneural}
 	
