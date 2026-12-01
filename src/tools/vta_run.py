@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 """Execute VTA assembly using a JSON buffer manifest."""
 
@@ -286,15 +285,35 @@ def run(asm_path, config_path, dry_run=False):
         def resolve(match):
             name = match.group(1)
 
+            offset = int(match.group(2) or 0)
+
             if name not in symbols:
                 raise ValueError(
                     f"Unknown assembly symbol: @{name}@"
                 )
 
-            return str(symbols[name])
+            if name in entries:
+                _, size, spec = entries[name]
+
+                memory = spec["memory"].upper()
+                element_bytes = sizes[memory]
+
+                capacity = size // element_bytes
+
+                if offset >= capacity:
+                    raise ValueError(
+                        f"Offset {offset} outside buffer {name}"
+                    )
+
+            elif offset != 0:
+                raise ValueError(
+                    f"Offsets are not supported for buffer {name}"
+                )
+
+            return str(symbols[name] + offset)
 
         source = re.sub(
-            r"@([A-Za-z_][A-Za-z_0-9]*)@",
+            r"@([A-Za-z_][A-Za-z_0-9]*)(?:\+(\d+))?@",
             resolve,
             source
         )
