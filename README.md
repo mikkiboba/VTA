@@ -1,332 +1,90 @@
-<div align="center">
+# VTA Assembly Toolchain and ISA Extensions
 
-# VTA Project
+A C assembler/disassembler and an extended functional simulator for the [Versatile Tensor Accelerator (VTA)](https://tvm.apache.org/), with experiments on depthwise separable convolutions and quantized INT8 inference.
 
-### VTA assembler / disassembler
+The project builds on the VTA hardware specification included in Apache TVM. It provides an assembly-level workflow for generating, assembling, executing, and validating VTA programs. The extended simulator is intended for functional experiments; the results in this repository do **not** establish FPGA speedups or energy savings.
 
-A C library for assembling and disassembling instructions for the Versatile Tensor Accelerator (VTA).
-The project is built upon the VTA hardware specification distributed 
+## Overview
 
-C-based project which uses the API of TVM v0.18.0 to program the VTA simulator.
+The project has four main components:
 
-**Contents · Project structure · Public API · Supported instructions · Requirements · Clone · Build · Test**
+1. **Assembler and disassembler:** a C static library that translates between textual VTA assembly and binary instructions/micro-operations (UOPs), including round-trip tests.
+2. **ISA and simulator extensions:** experimental operations such as `GEMM.DIAG` for diagonal depthwise weights and `ACC_TO_INP` for transferring on-chip intermediates.
+3. **Assembly execution tools:** a Python runner that allocates DRAM buffers from a JSON configuration, assembles instructions and runs the experimental functional simulator.
+4. **Parametric workload generation:** a Python generator for quantized depthwise 3×3 + pointwise 1×1 convolution with automatic spatial tiling and pointwise weight chunking.
 
+### Execution flow
 
-</div>
+```text
+Input tensors + dimensions + quantization parameters
+                    |
+                    v
+   Parametric generator (M19Q_data_gen.py)
+                    |
+       +------------+--------------+
+       |                           |
+   Assembly + UOPs             Binary buffers
+       |                           |
+       v                           |
+    vtaAssemble()                   |
+       |                           |
+       +------------+--------------+
+                    |
+                    v
+        Extended VTA functional simulator
+                    |
+                    v
+          Output vs. CPU reference
+```
 
-## Contents
+## Repository structure
 
-<ul>
-  <li>VTA assembly parser</li>
-  <li>Binary instruction generation</li>
-  <li>VTA instruction disassembly</li>
-  <li>UOP assembly and disassembly</li>
-  <li>Dependency handling</li>
-  <li>Round-trip support between assembly and binary representations</li>
-  <li>Static library with a single public header</li>
-  <li>Automated test suite</li>
-</ul>
-
-## Project structure
-
-```bash
+```text
 .
-├── 3rdparty/
-│   └── tvm/
-├── include/
-│   └── vta.h
+├── 3rdparty/tvm/                   # Apache TVM submodule
+├── include/vta.h                   # Public C library API
 ├── src/
 │   ├── assembler.c
 │   ├── disassembler.c
 │   ├── vtaError.c
-│   └── tutorials/
-├── tests/
-│   └── test_runner.c
+│   ├── tools/vta_run.py             # Assembly execution runner
+│   ├── assembly/                    # Small standalone examples
+│   └── tutorials/                   # C examples and experiments
+├── experimental/
+│   ├── vta_diag/                    # Extended VTA simulator and build script
+│   └── assembly/                    # Research assembly programs and logs
+│       ├── mobilenet-v1/
+│       └── quantization/
+├── experiments/
+│   ├── quantization/
+│   │   ├── M19Q_data_gen.py        # Final parametric generator
+│   │   └── Q2_data_gen.py          # Fixed-shape regression generator
+│   └── depthwise/
+├── tests/test_runner.c             # Assembler/disassembler test suite
+├── thesis/                         # Thesis work in progress
+├── docs/EXPERIMENTS.md             # Experimental scope and results
 ├── build.sh
-└── README.md
+├── build_vta_tutorial.sh
+└── run.sh
 ```
 
-The public interface of the library is exposed through
-
-```c
-#include <vta.h>
-```
-
-The detailed implementation is inside `/src`.
-
-
-## Public API
-
-### Assembler
-
-```c
-VTAErr vtaAssemble(
-  const char     *asmCode,
-  VTAGenericInsn *insnBuffer,
-  int             maxInsn,
-  int            *numInsn,
-  VTAUop         *uopBuffer,
-  int             maxUop,
-  int            *numUop
-);
-```
-
-`vtaAssemble(...)` converts textual VTA assemble into binary VTA instructions and UOPs.
-
-The caller provides pre-allocated instruction and UOP buffers through their capacities.
-
-On success:
-<ul>
-  <li> `numInsn` contains the number of generated instructions.</li>
-  <li>`numUop` contains the number of generated UOPs.</li>
-</ul>
-
-### Disassembler
-```c
-VTAErr vtaDisassemble(
-    const VTAGenericInsn   *insnBuffer,
-    int                     numInsn,
-    const VTAUop           *uopBuffer,
-    int                     numUop,
-    char                   *outBuffer,
-    size_t                  outBufferSize
-);
-```
-
-`vtaDisassemble(...)` converts binary VTA instructions and UOPs back into textual assembly.
-
-The disassembler does not print directly to standard output. Generated assembly is written into the caller-provided outBuffer.
-
-The number of valid UOPs is passed explicitly through numUop.
-
-The API contract is:
-
-```bash
-numUop == 0  -> uopBuffer may be NULL
-numUop > 0   -> uopBuffer must contain at least numUop valid elements
-```
-
-### Error reporting
-
-```c
-void vtaErrorPrint(VTAErr status, int lineNum);
-```
-
-The assembler and disassembler share the same VTAErr error type and the same error-reporting function.
-
-## Supported instructions
-
-### Simple instructions
-
-```bash
-NOOP
-FINISH
-```
-
-### LOAD
-
-```bash
-LOAD(INP[4], MEM[100, 2, 8, 16])
-LOAD(WGT[0], MEM[200, 1, 8, 8])
-LOAD(ACC[0], MEM[300, 1, 8, 8])
-LOAD(ACC_8BIT[0], MEM[300, 1, 8, 8])
-LOAD(UOP[0], MEM[100, 4])
-```
-
-Supported VTA load memory types include:
-
-```bash
-UOP
-WGT
-INP
-ACC
-ACC_8BIT
-```
-
-Optional memory padding is supported:
-
-```bash
-LOAD(INP[4], MEM[100, 2, 8, 16]) PADDING(1, 1, 2, 2)
-```
-
-with padding order:
-
-```bash
-y_pad_0, y_pad_1, x_pad_0, x_pad_1
-```
-
-### Store
-
-Both STORE and STOR are accepted by the assembler (STOR is the canonical, used by the assembler).
-
-```bash
-STORE(MEM[200, 2, 8, 16], ACC[5])
-STOR(MEM[200, 2, 8, 16], ACC[5])
-```
-
-Optional padding is also supported:
-
-```bash
-STOR(MEM[200, 2, 8, 16], ACC[5]) PADDING(1, 1, 2, 2)
-```
-
-### UOPs
-
-They are represented as three integer indices:
-
-```bash
-10, 20, 30
-11, 21, 31
-12, 22, 32
-```
-
-Labels define UOPs range:
-
-```bash
-lbl1_bgn:
-10, 20, 30
-11, 21, 31
-12, 22, 32
-lbl1_end:
-```
-
-### GEMM (FOR)
-
-```bash
-FOR (2, 4) UOP (lbl1_bgn, lbl1_end)
-GEMM(ACC[0:3], INP[0:3], WGT[0:3])
-```
-
-Register reset is supported:
-
-```bash
-FOR (1, 6) UOP (lbl1_bgn, lbl1_end)
-GEMM.RST(ACC[0:3])
-```
-
-GEMM loop factors can also be represented explicitly:
-
-```bash
-FOR (2, 4) UOP (lbl1_bgn, lbl1_end) FACTORS(1, 2, 3, 4, 5, 6)
-GEMM(ACC[0:3], INP[0:3], WGT[0:3])
-```
-
-With the values meaning:
-
-```bash
-dst_factor_out
-dst_factor_in
-src_factor_out
-src_factor_in
-wgt_factor_out
-wgt_factor_in
-```
-
-### ALU
-
-Supported ALU operations are:
-
-```bash
-ALU.MIN
-ALU.MAX
-ALU.ADD
-ALU.SHR
-ALU.MUL
-```
-
-Immediate form:
-
-```bash
-FOR (3, 5) UOP (lbl1_bgn, lbl1_end)
-ALU.ADD(DST[0:3], -7)
-```
-
-Source form:
-
-```bash
-FOR (3, 5) UOP (lbl1_bgn, lbl1_end)
-ALU.MAX(DST[0:3], SRC[0:3])
-```
-
-ALU loop factors are supported:
-
-```bash
-FOR (3, 5) UOP (lbl1_bgn, lbl1_end) FACTORS(1, 2, 3, 4)
-ALU.ADD(DST[0:3], -7)
-```
-
-With the values corresponding to:
-
-```bash
-dst_factor_out
-dst_factor_in
-src_factor_out
-src_factor_in
-```
-
-### Dependencies
-
-VTA pipeline dependencies can be expressed with POP and PUSH.
-
-e.g.
-
-```bash
-POP (LD->EX, ST->EX)
-
-FOR (2, 4) UOP (lbl1_bgn, lbl1_end)
-GEMM(ACC[0:3], INP[0:3], WGT[0:3])
-
-PUSH (EX->LD, EX->ST)
-```
-
-```bash
-POP (EX->LD)
-LOAD(INP[4], MEM[100, 2, 8, 16])
-PUSH (LD->EX)
-```
-
-```bash
-POP (EX->ST)
-STOR(MEM[200, 2, 8, 16], ACC[5])
-PUSH (ST->EX)
-```
-
-## Round-trip support
-
-The generated disassembly is designed to be accepted again by the assembler.
-
-```mermaid
-flowchart TD
-    A([assembly])
-    B["vtaAssemble()"]
-    C["binary instructions + UOPs"]
-    D["vtaDisassemble()"]
-    E([assembly])
-    F["vtaAssemble()"]
-
-    A --> B --> C --> D --> E --> F
-```
+Some subdirectories shown above contain additional historical examples. Generated buffers and simulator binaries are not required in version control; the Python generators recreate them.
 
 ## Requirements
 
-<ul>
-  <li>GCC</li>
-  <li>CMake</li>
-  <li>Ninja</li>
-  <li>Python 3</li>
-  <li>LLVM 14</li>
-  <li>Git</li>
-</ul>
+- Linux environment with GCC, CMake, Ninja, Python 3, and an LLVM toolchain (the current `build.sh` expects LLVM 14 at `/usr/bin/llvm-config-14`).
+- NumPy for the quantized workload generators.
+- Git with submodule support.
+- Apache TVM's VTA functional simulator, built from the included submodule.
 
-The project includes Apache TVM as a Git submodule.
+The supplied scripts have Linux-specific build assumptions. Adapt those paths before running on macOS or a different Linux toolchain.
 
-## Clone
-
-Clone the repository together with its submodules:
+## Clone and build
 
 ```bash
-git clone --recurse-submodules <repository-url>
+git clone --recurse-submodules https://github.com/mikkiboba/VTA.git
 cd VTA
+./build.sh
 ```
 
 If the repository was cloned without submodules:
@@ -335,93 +93,154 @@ If the repository was cloned without submodules:
 git submodule update --init --recursive
 ```
 
-## Build
+`build.sh` builds the VTA-dependent C library at `build/libvta.a`, compiles the test runner and runs its test suite. The `run.sh` script builds the experimental simulator and the shared assembler library when needed.
 
-Run:
+## Quick start: parametric quantized convolution
+
+Generate a reproducible 28×28 input with 256 channels and 512 pointwise output channels:
+
+```bash
+python3 experiments/quantization/M19Q_data_gen.py \
+  --height 28 --width 28 --cin 256 --cout 512 \
+  --zx 7 --zdw -5 --zout 11 \
+  --dw-shift 3 --pw-shift 5 \
+  --seed 2026 --case Q3_28x28
+```
+
+This produces:
+
+- `experimental/assembly/quantization/Q3_28x28.asm` — VTA assembly and UOP definitions.
+- `experiments/quantization/Q3_28x28/config.json` — runner configuration.
+- `experiments/quantization/Q3_28x28/*.bin` — input data, packed weights, corrected biases and CPU reference.
+
+Assemble without executing:
+
+```bash
+./run.sh \
+  experimental/assembly/quantization/Q3_28x28.asm \
+  experiments/quantization/Q3_28x28/config.json \
+  --dry-run
+```
+
+Execute and check the complete output against the CPU reference:
+
+```bash
+./run.sh \
+  experimental/assembly/quantization/Q3_28x28.asm \
+  experiments/quantization/Q3_28x28/config.json
+```
+
+The runner reports `PASS` only when the output matches the reference buffer. It also reports the dense GEMM and diagonal GEMM MAC counters.
+
+### Use your own tensors
+
+The generator accepts either all five input tensors or none (in which case it uses deterministic synthetic data):
+
+| Option | Required tensor shape | Data type |
+| --- | --- | --- |
+| `--image` | `[height, width, cin]` | signed INT8 |
+| `--dw` | `[3, 3, cin]` | signed INT8 |
+| `--pw` | `[cout, cin]` | signed INT8 |
+| `--dw-bias` | `[cin]` | signed INT32 |
+| `--pw-bias` | `[cout]` | signed INT32 |
+
+Both NumPy `.npy` files and raw `.bin` files are supported; raw INT32 bias values use little-endian encoding. Input zero-points and requantization shifts are controlled by `--zx`, `--zdw`, `--zout`, `--dw-shift`, and `--pw-shift`.
+
+Example with user-provided files:
+
+```bash
+python3 experiments/quantization/M19Q_data_gen.py \
+  --height 14 --width 14 --cin 512 --cout 512 \
+  --image input.npy --dw dw.npy --pw pw.npy \
+  --dw-bias dw_bias.npy --pw-bias pw_bias.npy \
+  --zx 7 --zdw -5 --zout 11 \
+  --dw-shift 3 --pw-shift 5 --case custom_case
+```
+
+## Supported workload and limitations
+
+The current parametric generator supports:
+
+- Batch size 1; input layout HWC.
+- Depthwise convolution with a 3×3 kernel, stride 1 and same padding.
+- Pointwise 1×1 convolution; channel counts that are positive multiples of 16.
+- Signed INT8 activations and symmetric INT8 weights (`z_w = 0`), with INT32 biases and accumulators.
+- Per-tensor requantization using right shifts (1–15), corrected biases, output zero-points and clipping to `[-128, 127]`.
+- Automatic spatial tiling and pointwise weight chunks within the configured SRAM/UOP/instruction limits.
+
+The generator intentionally rejects unsupported configurations, including those requiring extra channel decomposition or program subdivision. Padding is prepared on the host as a padded image; it does not materialize an `im2col` matrix. The quantization path is **not** a general calibrated quantization framework and does not support arbitrary real-valued scale factors.
+
+The current tiling strategy favors correctness and on-chip intermediate reuse. In some cases, pointwise weights are reloaded for every spatial tile, increasing DRAM traffic. A verified functional result does not imply an optimal memory schedule or reduced runtime.
+
+## ISA extensions and dataflow
+
+The extended execution path can be summarized as:
+
+```text
+LOAD(UOP)
+LOAD(WGT_DW)
+
+for each spatial tile:
+    LOAD(INP tile with halo)
+    LOAD(corrected DW and PW biases into ACC)
+    GEMM.DIAG
+    ALU.SHR -> ALU.ADD -> ALU.MAX -> ALU.MIN   # DW requantization
+    ACC_TO_INP                                   # on-chip intermediate
+
+    for each pointwise weight chunk:
+        LOAD(WGT_PW chunk)
+        GEMM
+
+    ALU.SHR -> ALU.ADD -> ALU.MAX -> ALU.MIN   # PW requantization
+    STOR(output tile)
+
+FINISH
+```
+
+Pipeline dependencies are represented by `PUSH` and `POP` instructions; they are omitted from this high-level sketch. The pointwise output accumulators remain in ACC until all weight chunks for the tile have been processed, so each spatial tile requires one final store.
+
+## C library API
+
+The public API is declared in [`include/vta.h`](include/vta.h):
+
+```c
+VTAErr vtaAssemble(
+    const char *asmCode,
+    VTAGenericInsn *insnBuffer, int maxInsn, int *numInsn,
+    VTAUop *uopBuffer, int maxUop, int *numUop
+);
+
+VTAErr vtaDisassemble(
+    const VTAGenericInsn *insnBuffer, int numInsn,
+    const VTAUop *uopBuffer, int numUop,
+    char *outBuffer, size_t outBufferSize
+);
+
+void vtaErrorPrint(VTAErr status, int lineNum);
+```
+
+The assembler supports loads/stores, labeled UOPs, `FOR` and `FACTORS`, GEMM/ALU operations and VTA pipeline dependencies. The disassembler produces assembly suitable for round-trip testing. The experimental ISA extensions must be used with the corresponding extended simulator, not assumed to be available in unmodified upstream VTA.
+
+## Testing and experimental results
+
+To run the C assembler/disassembler tests:
 
 ```bash
 ./build.sh
 ```
 
-The build script:
+Verified functional simulator results include:
 
-<ol>
-  <li>Configure and build TVM with the VTA simulator when necessary</li>
-  <li>Compile the assembler, disassembler, and shared error implementation</li>
-  <li>Create static library  </li>
-  
-  ```bash
-  build/libvta.a
-  ```
+| Test | Input → output channels | Output bytes matched | Dense MACs | Diagonal MACs |
+| --- | --- | ---: | ---: | ---: |
+| Q2 | 14×14×512 → 512 | 100,352 | 51,380,224 | 903,168 |
+| Q3 | 28×28×256 → 512 | 401,408 | 102,760,448 | 1,806,336 |
+| Q3 | 14×14×1024 → 1024 | 200,704 | 205,520,896 | 1,806,336 |
 
-  <li>Compile `tests/test_runner.c` </li>
-  <li>Link the test executable against `libvta.a` </li>
-  <li>Run the test suite</li>
-</ol>
+These are **functional correctness** results against CPU references, not latency or power measurements. See [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) for interpretation and limitations.
 
-## Static library
+## Thesis and research scope
 
-Client code only needs the public header:
+This repository contains experimental software developed as part of a master's thesis in Computer Science. It studies extending VTA's assembly toolchain and simulator to support quantized depthwise separable convolutions under limited on-chip memory.
 
-```c
-#include "vta.h"
-```
-
-linked to `build/libvta.a`.
-
-e.g. for assembler:
-
-```c
-VTAGenericInsn insnBuffer[64];
-VTAUop uopBuffer[64];
-
-int numInsn = 0;
-int numUop = 0;
-
-const char *code =
-    "LOAD(INP[4], MEM[100, 2, 8, 16])\n"
-    "FINISH\n";
-
-VTAErr status = vtaAssemble(
-    code,
-    insnBuffer,
-    64,
-    &numInsn,
-    uopBuffer,
-    64,
-    &numUop
-);
-
-if (status != VTA_OK)
-    vtaErrorPrint(status, -1);
-```
-
-e.g. for disassembler:
-
-```c
-char output[4096];
-
-VTAErr status = vtaDisassemble(
-    insnBuffer,
-    numInsn,
-    uopBuffer,
-    numUop,
-    output,
-    sizeof(output)
-);
-
-if (status == VTA_OK)
-    printf("%s", output);
-else
-    vtaErrorPrint(status, -1);
-```
-
-## Test
-
-All assembler and disassembler tests are collected in:
-
-```bash
-tests/test_runner.c
-```
-
-The test suite is executed automatically by `build.sh` .
+The code demonstrates the feasibility and correctness of the implemented execution path. It does not claim novel convolution algorithms, production-level model support, or measured hardware performance gains.
