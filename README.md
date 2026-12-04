@@ -2,7 +2,7 @@
 
 A C assembler/disassembler and an extended functional simulator for the [Versatile Tensor Accelerator (VTA)](https://tvm.apache.org/), with experiments on depthwise separable convolutions and quantized INT8 inference.
 
-The project builds on the VTA hardware specification included in Apache TVM. It provides an assembly-level workflow for generating, assembling, executing, and validating VTA programs. The extended simulator is intended for functional experiments; the results in this repository do **not** establish FPGA speedups or energy savings.
+The project builds on the VTA hardware specification included in Apache TVM. It provides an assembly-level workflow for generating, assembling, executing, and validating VTA programs.
 
 ## Overview
 
