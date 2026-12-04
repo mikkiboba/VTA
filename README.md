@@ -242,5 +242,3 @@ These are **functional correctness** results against CPU references, not latency
 ## Thesis and research scope
 
 This repository contains experimental software developed as part of a master's thesis in Computer Science. It studies extending VTA's assembly toolchain and simulator to support quantized depthwise separable convolutions under limited on-chip memory.
-
-The code demonstrates the feasibility and correctness of the implemented execution path. It does not claim novel convolution algorithms, production-level model support, or measured hardware performance gains.
