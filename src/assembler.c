@@ -1,3 +1,4 @@
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2935,13 +2936,19 @@ VTAErr vtaAssemble(
     VTAErr status;
     status = makeLT(asmCode, &labelTable, maxInsn, maxUop, &estimatedInsn, &estimatedUop, &errLine);
     if (status != VTA_OK)
+    {
+        fprintf(stderr, "[ASSEMBLER DEBUG] makeLT failed at line %d (error %d)\n", errLine, status);
         return status;
+    }
 
     // *: Step 2: binary encoding
     VTAErr statusEncode;
     statusEncode = encodeInstructions(asmCode, insnBuffer, maxInsn, numInsn, uopBuffer, maxUop, &labelTable);
     if (statusEncode != VTA_OK)
+    {
+        fprintf(stderr, "[ASSEMBLER DEBUG] encodeInstructions failed (error %d)\n", statusEncode);
         return statusEncode;
+    }
 
     *numUop = estimatedUop;
 
