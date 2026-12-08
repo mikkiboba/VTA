@@ -367,6 +367,12 @@ def run(asm_path, config_path, dry_run=False):
         if not device:
             raise MemoryError("VTADeviceAlloc failed")
 
+        # Reset thread-local counters before every functional execution.
+        profiler_clear = declare(sim, "VTAProfilerClearForRunner", None)
+        profiler_status = declare(
+            sim, "VTAProfilerStatusJSONForRunner", C.c_char_p
+        )
+        profiler_clear()
         print("\nEXECUTING...")
 
         status = device_run(
@@ -432,6 +438,25 @@ def run(asm_path, config_path, dry_run=False):
                 sim, name, C.c_uint64
             )
             print(f"{name}: {counter()}")
+
+        # All values below come from the C++ simulator Profiler.
+        # Do not interpret them as simulated hardware clock cycles.
+        raw_profile = profiler_status()
+        if raw_profile is None:
+            raise RuntimeError("VTA profiler returned a NULL pointer")
+        profile = json.loads(raw_profile.decode("utf-8"))
+        profile_path = config_path.parent / "vta_profile.json"
+        profile_path.write_text(
+            json.dumps(profile, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8"
+        )
+        total_bytes = sum(profile[key] for key in (
+            "inp_load_nbytes", "wgt_load_nbytes", "acc_load_nbytes",
+            "uop_load_nbytes", "out_store_nbytes"
+        ))
+        print(f"VTA profiler total DRAM payload: {total_bytes} bytes")
+        print(f"VTA profiler ALU vector ops: {profile['alu_counter']}")
+        print(f"VTA profiler saved: {profile_path}")
 
         print("\nEXECUTION COMPLETED")
 

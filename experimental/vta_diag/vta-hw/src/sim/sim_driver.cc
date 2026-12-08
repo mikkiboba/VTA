@@ -876,6 +876,19 @@ int VTADeviceRun(VTADeviceHandle handle,
 void VTAProgram(const char* bitstream) {
 }
 
+// Read existing functional-simulator profiling counters from a ctypes runner.
+// This is *not* a hardware cycle/latency measurement.  Keep the returned
+// string alive across the C ABI boundary using thread-local storage.
+extern "C" void VTAProfilerClearForRunner(void) {
+  vta::sim::Profiler::ThreadLocal()->Clear();
+}
+
+extern "C" const char* VTAProfilerStatusJSONForRunner(void) {
+  static thread_local std::string status;
+  status = vta::sim::Profiler::ThreadLocal()->AsJSON();
+  return status.c_str();
+}
+
 uint64_t VTAGetDenseMACCounter(void) {
   return vta::sim::Profiler::ThreadLocal()->dense_mac_counter;
 }

@@ -1,11 +1,93 @@
-# Build artifacts tvm
-3rdparty/tvm/build/
+# Local/editor/OS files
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+compile_flags.txt
+structure.txt
 
-# Build my stuff
-build/
+# Build outputs and caches
+/build/
+/3rdparty/tvm/build/
 *.o
+*.a
 *.so
+*.so.*
+*.dylib
+*.pyc
+__pycache__/
+.pytest_cache/
+*.log
+*.bak
+*.tmp
 
+# Generated test data (recreated by Python generators)
+*.bin
+*.npy
+*.npz
+/experiments/quantization/Q_*/
+/experiments/depthwise/
+/experiments/mobilenet*/
+/experiments/single_load/
 
-old_src/
+# Generated VTA assembly (keep hand-written examples under src/assembly/)
+/experimental/assembly/quantization/
+/experimental/assembly/logs/
+/experimental/assembly/mobilenet-v1/
 
+# Historical temporary files
+/old_build.sh
+/tests/old_test_runner.c
+
+# LaTeX build products; .pdf figures/logos are intentionally NOT ignored
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.glg
+*.glo
+*.gls
+*.ist
+*.lof
+*.lot
+*.out
+*.synctex.gz
+*.toc
+/thesis/file.pdf
+/thesis/sapthesis-doc.pdf
+/thesis/introduzione_backup.*
+
+# Keep only the experimental VTA simulator parts required by build_diag.sh.
+# Remaining VTA sources come from the Apache TVM submodule.
+/experimental/vta_diag/vta-hw/*
+!/experimental/vta_diag/vta-hw/LICENSE
+!/experimental/vta_diag/vta-hw/NOTICE
+!/experimental/vta_diag/vta-hw/config/
+!/experimental/vta_diag/vta-hw/include/
+!/experimental/vta_diag/vta-hw/src/
+
+/experimental/vta_diag/vta-hw/config/*
+!/experimental/vta_diag/vta-hw/config/vta_config.py
+!/experimental/vta_diag/vta-hw/config/pkg_config.py
+!/experimental/vta_diag/vta-hw/config/vta_config.json
+
+/experimental/vta_diag/vta-hw/include/*
+!/experimental/vta_diag/vta-hw/include/vta/
+/experimental/vta_diag/vta-hw/include/vta/*
+!/experimental/vta_diag/vta-hw/include/vta/driver.h
+!/experimental/vta_diag/vta-hw/include/vta/hw_spec.h
+!/experimental/vta_diag/vta-hw/include/vta/hw_spec_const.h
+!/experimental/vta_diag/vta-hw/include/vta/sim_tlpp.h
+
+/experimental/vta_diag/vta-hw/src/*
+!/experimental/vta_diag/vta-hw/src/sim/
+!/experimental/vta_diag/vta-hw/src/vmem/
+/experimental/vta_diag/vta-hw/src/sim/*
+!/experimental/vta_diag/vta-hw/src/sim/sim_driver.cc
+!/experimental/vta_diag/vta-hw/src/sim/sim_tlpp.cc
+/experimental/vta_diag/vta-hw/src/vmem/*
+!/experimental/vta_diag/vta-hw/src/vmem/virtual_memory.cc
+!/experimental/vta_diag/vta-hw/src/vmem/virtual_memory.h
