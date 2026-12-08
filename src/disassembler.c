@@ -153,121 +153,62 @@ static int findOrCreateLabel(
  * \return Status (VTAErr).
 */
 static VTAErr printPop(
-    const VTAGenericInsn    *insn,
-    char                    *outBuffer,
-    size_t                  outBufferSize,
-    size_t                  *offset
+    const VTAGenericInsn *insn,
+    char *outBuffer,
+    size_t outBufferSize,
+    size_t *offset
 )
 {
-    VTAErr status;
-    status = VTA_OK;
-
+    VTAErr status = VTA_OK;
     if (!insn->pop_prev_dep && !insn->pop_next_dep)
         return VTA_OK;
 
-    APPEND(outBuffer, outBufferSize, offset, "POP (");
-
-    int printed;
-    printed = 0;
-
-    switch (insn->opcode)
+    if (insn->opcode == VTA_OPCODE_LOAD || insn->opcode == VTA_OPCODE_STORE)
     {
-        case VTA_OPCODE_LOAD:
-            if (insn->pop_prev_dep || insn->pop_next_dep)
-                APPEND(outBuffer, outBufferSize, offset, "EX->LD");
-            break;
-        case VTA_OPCODE_STORE:
-            if (insn->pop_prev_dep || insn->pop_next_dep)
-                APPEND(outBuffer, outBufferSize, offset, "EX->ST");
-            break;
-        case VTA_OPCODE_ALU:
-        case VTA_OPCODE_GEMM:
-        case VTA_OPCODE_GEMM_DIAG:
-        case VTA_OPCODE_ACC_TO_INP:
-            if (insn->pop_prev_dep) {
-                APPEND(outBuffer, outBufferSize, offset, "LD->EX");
-                printed = 1;
-            }
-            if (insn->pop_next_dep) {
-                if (printed) APPEND(outBuffer, outBufferSize, offset, ", ");
-                APPEND(outBuffer, outBufferSize, offset, "ST->EX");
-            }
-            break;
+        APPEND(outBuffer, outBufferSize, offset, "POP EX\n");
     }
-
-    APPEND(outBuffer, outBufferSize, offset, ")\n");
-
+    else
+    {
+        APPEND(outBuffer, outBufferSize, offset, "POP ");
+        if (insn->pop_prev_dep)
+            APPEND(outBuffer, outBufferSize, offset, "LD");
+        if (insn->pop_next_dep)
+            APPEND(outBuffer, outBufferSize, offset,
+                   "%sST", insn->pop_prev_dep ? ", " : "");
+        APPEND(outBuffer, outBufferSize, offset, "\n");
+    }
     return VTA_OK;
-
 output_full:
     return status;
 }
 
 
-/*!
- * \brief Manage the print for the dependencies PUSH operation.
- *
- * \param insn          Generic instruction.
- * \param outBuffer     Output buffer for the text to print.
- * \param outBufferSize Size of the output buffer.
- * \param offset        Offset for the text.
- *
- * \return Status (VTAErr).
-*/
 static VTAErr printPush(
-    const VTAGenericInsn    *insn,
-    char                    *outBuffer,
-    size_t                  outBufferSize,
-    size_t                  *offset
+    const VTAGenericInsn *insn,
+    char *outBuffer,
+    size_t outBufferSize,
+    size_t *offset
 )
 {
-    VTAErr status;
-    status = VTA_OK;
-
-
+    VTAErr status = VTA_OK;
     if (!insn->push_prev_dep && !insn->push_next_dep)
         return VTA_OK;
 
-    APPEND(outBuffer, outBufferSize, offset, "PUSH (");
-
-    int printed;
-    printed = 0;
-
-    switch (insn->opcode)
+    if (insn->opcode == VTA_OPCODE_LOAD || insn->opcode == VTA_OPCODE_STORE)
     {
-        case VTA_OPCODE_LOAD:
-            if (insn->push_prev_dep || insn->push_next_dep)
-                APPEND(outBuffer, outBufferSize, offset, "LD->EX");
-            break;
-
-        case VTA_OPCODE_STORE:
-            if (insn->push_prev_dep || insn->push_next_dep)
-                APPEND(outBuffer, outBufferSize, offset, "ST->EX");
-            break;
-
-        case VTA_OPCODE_ALU:
-        case VTA_OPCODE_GEMM:
-        case VTA_OPCODE_GEMM_DIAG:
-        case VTA_OPCODE_ACC_TO_INP:
-            if (insn->push_prev_dep)
-            {
-                APPEND(outBuffer, outBufferSize, offset, "EX->LD");
-                printed = 1;
-            }
-
-            if (insn->push_next_dep)
-            {
-                if (printed) APPEND(outBuffer, outBufferSize, offset, ", ");
-                APPEND(outBuffer, outBufferSize, offset, "EX->ST");
-            }
-
-            break;
+        APPEND(outBuffer, outBufferSize, offset, "PUSH EX\n");
     }
-
-    APPEND(outBuffer, outBufferSize, offset, ")\n");
-
+    else
+    {
+        APPEND(outBuffer, outBufferSize, offset, "PUSH ");
+        if (insn->push_prev_dep)
+            APPEND(outBuffer, outBufferSize, offset, "LD");
+        if (insn->push_next_dep)
+            APPEND(outBuffer, outBufferSize, offset,
+                   "%sST", insn->push_prev_dep ? ", " : "");
+        APPEND(outBuffer, outBufferSize, offset, "\n");
+    }
     return VTA_OK;
-
 output_full:
     return status;
 }
@@ -745,16 +686,14 @@ VTAErr vtaDisassemble(
                 {
                     APPEND(
                         outBuffer, outBufferSize, &offset,
-                        "%s(DST[%u:%u], %d)\n",
-                        aluMnemonic, alu->uop_bgn, alu->uop_end, alu->imm
+                        "%s(%d)\n", aluMnemonic, alu->imm
                     );
                 }
                 else
                 {
                     APPEND(
                         outBuffer, outBufferSize, &offset,
-                        "%s(DST[%u:%u], SRC[%u:%u])\n",
-                        aluMnemonic, alu->uop_bgn, alu->uop_end, alu->uop_bgn, alu->uop_end
+                        "%s\n", aluMnemonic
                     );
                 }
 
@@ -829,8 +768,7 @@ VTAErr vtaDisassemble(
 
                     APPEND(
                         outBuffer, outBufferSize, &offset,
-                        "GEMM.RST(ACC[%u:%u])\n",
-                        gemm->uop_bgn, gemm->uop_end
+                        "GEMM.RST\n"
                     );
                 }
                 else
@@ -840,11 +778,7 @@ VTAErr vtaDisassemble(
 
                     APPEND(
                         outBuffer, outBufferSize, &offset,
-                        "%s(ACC[%u:%u], INP[%u:%u], WGT[%u:%u])\n",
-                        mnemonic,
-                        gemm->uop_bgn, gemm->uop_end,
-                        gemm->uop_bgn, gemm->uop_end,
-                        gemm->uop_bgn, gemm->uop_end
+                        "%s\n", mnemonic
                     );
                 }
 

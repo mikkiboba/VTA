@@ -156,6 +156,11 @@ typedef struct
      * \brief From STORE to EXECUTE.
     */
     int st_ex;
+
+    /* Compact dependency names, resolved relative to the instruction stage. */
+    int short_ld;
+    int short_ex;
+    int short_st;
 } VTADependenciesTransition;
 
 
@@ -173,6 +178,9 @@ typedef struct
      * \brief Activated dependencies.
     */
     VTADependencies deps;
+
+    /* Nonzero when an old-style instruction repeats the UOP range. */
+    int explicitUopRange;
 
     /*!
      * \brief Label at the begninning of the UOP.
@@ -717,7 +725,7 @@ static VTAErr parseUopLine(
     uint64_t maxWgt;
     maxWgt = (UINT64_C(1) << VTA_LOG_WGT_BUFF_DEPTH) - 1;
 
-    if ((uint64_t)firstToken.value > maxWgt)
+    if ((uint64_t)token.value > maxWgt)
         return VTA_ERR_OUT_OF_RANGE;
 
     parsedUop->wgt_idx = (uint32_t)token.value;
@@ -1645,6 +1653,10 @@ static VTAErr parseGemm(
     VTAParsedInsn       *parsedInsn
 )
 {
+    VTAToken next = peekNextToken(ctx);
+    if (next.type == TOKEN_EOL || next.type == TOKEN_EOF)
+        return parseInstructionEnd(ctx);
+
     VTAErr status;
     status = expectToken(ctx, TOKEN_PUNCTUATION, "(");
     if (status != VTA_OK)
@@ -1708,6 +1720,7 @@ static VTAErr parseGemm(
 
     parsedInsn->data.gemm.uop_bgn = accBgn;
     parsedInsn->data.gemm.uop_end = accEnd;
+    parsedInsn->explicitUopRange = 1;
 
     return VTA_OK;
 }
@@ -1726,6 +1739,10 @@ static VTAErr parseGemmRst(
     VTAParsedInsn       *parsedInsn
 )
 {
+    VTAToken next = peekNextToken(ctx);
+    if (next.type == TOKEN_EOL || next.type == TOKEN_EOF)
+        return parseInstructionEnd(ctx);
+
     VTAErr status;
     status = expectToken(ctx, TOKEN_PUNCTUATION, "(");
     if (status != VTA_OK)
@@ -1754,6 +1771,7 @@ static VTAErr parseGemmRst(
 
     parsedInsn->data.gemm.uop_bgn = uopBgn;
     parsedInsn->data.gemm.uop_end = uopEnd;
+    parsedInsn->explicitUopRange = 1;
 
     return VTA_OK;
 }
@@ -1802,8 +1820,9 @@ static VTAErr resolveUopLabels(
     )
     {
         if (
-            parsedInsn->data.gemm.uop_bgn != (uint32_t)uopBgn ||
-            parsedInsn->data.gemm.uop_end != (uint32_t)uopEnd
+            parsedInsn->explicitUopRange &&
+            (parsedInsn->data.gemm.uop_bgn != (uint32_t)uopBgn ||
+             parsedInsn->data.gemm.uop_end != (uint32_t)uopEnd)
         )
             return VTA_ERR_SYNTAX;
 
@@ -1815,8 +1834,9 @@ static VTAErr resolveUopLabels(
     if (parsedInsn->kind == ASM_ALU)
     {
         if (
-            parsedInsn->data.alu.uop_bgn != (uint32_t)uopBgn ||
-            parsedInsn->data.alu.uop_end != (uint32_t)uopEnd
+            parsedInsn->explicitUopRange &&
+            (parsedInsn->data.alu.uop_bgn != (uint32_t)uopBgn ||
+             parsedInsn->data.alu.uop_end != (uint32_t)uopEnd)
         )
             return VTA_ERR_SYNTAX;
 
@@ -1841,10 +1861,38 @@ static VTAErr parseAlu(
 )
 {
     VTAErr status;
+    VTAToken next = peekNextToken(ctx);
+
+    if (next.type == TOKEN_EOL || next.type == TOKEN_EOF)
+    {
+        parsedInsn->data.alu.use_imm = 0;
+        return parseInstructionEnd(ctx);
+    }
 
     status = expectToken(ctx, TOKEN_PUNCTUATION, "(");
     if (status != VTA_OK)
         return status;
+
+    next = peekNextToken(ctx);
+    if (next.type == TOKEN_INT)
+    {
+        VTAToken immToken = getNextToken(ctx);
+        if (immToken.value < INT16_MIN || immToken.value > INT16_MAX)
+            return VTA_ERR_OUT_OF_RANGE;
+
+        if (
+            parsedInsn->data.alu.alu_opcode == VTA_ALU_OPCODE_DOT ||
+            parsedInsn->data.alu.alu_opcode == VTA_ALU_OPCODE_SHI
+        )
+            return VTA_ERR_SYNTAX;
+
+        parsedInsn->data.alu.use_imm = 1;
+        parsedInsn->data.alu.imm = (int16_t)immToken.value;
+        status = expectToken(ctx, TOKEN_PUNCTUATION, ")");
+        if (status != VTA_OK)
+            return status;
+        return parseInstructionEnd(ctx);
+    }
 
     status = expectToken(ctx, TOKEN_IDENTIFIER, "DST");
     if (status != VTA_OK)
@@ -1927,6 +1975,7 @@ static VTAErr parseAlu(
 
     parsedInsn->data.alu.uop_bgn = dstBgn;
     parsedInsn->data.alu.uop_end = dstEnd;
+    parsedInsn->explicitUopRange = 1;
 
     return VTA_OK;
 }
@@ -2144,7 +2193,7 @@ static VTAErr parseInstruction(
     if (strcmp(token->text, "LOAD") == 0)
         return parseLoad(ctx, parsedInsn);
 
-    if (strcmp(token->text, "ACC_TO_INP") == 0)
+    if ((strcmp(token->text, "ACC_TO_INP") == 0 || strcmp(token->text, "GEMM.LOAD") == 0))
         return parseAccToInp(ctx, parsedInsn);
 
     if (strcmp(token->text, "STORE") == 0 || strcmp(token->text, "STOR") == 0)
@@ -2245,6 +2294,37 @@ static VTAErr parseDependencyLine(
     if (strcmp(firstToken->text, "POP") != 0 && strcmp(firstToken->text, "PUSH") != 0)
         return VTA_ERR_SYNTAX;
 
+    /* Compact form: POP LD, ST / PUSH EX. */
+    VTAToken lookahead = peekNextToken(ctx);
+    if (lookahead.type == TOKEN_IDENTIFIER)
+    {
+        while (1)
+        {
+            VTAToken name = getNextToken(ctx);
+            int *slot = NULL;
+
+            if (strcmp(name.text, "LD") == 0)
+                slot = &edges->short_ld;
+            else if (strcmp(name.text, "EX") == 0)
+                slot = &edges->short_ex;
+            else if (strcmp(name.text, "ST") == 0)
+                slot = &edges->short_st;
+            else
+                return VTA_ERR_SYNTAX;
+
+            if (*slot)
+                return VTA_ERR_SYNTAX;
+            *slot = 1;
+
+            VTAToken separator = getNextToken(ctx);
+            if (separator.type == TOKEN_EOL || separator.type == TOKEN_EOF)
+                return VTA_OK;
+            if (separator.type != TOKEN_PUNCTUATION ||
+                strcmp(separator.text, ",") != 0)
+                return VTA_ERR_SYNTAX;
+        }
+    }
+
     VTAErr status;
     status = expectToken(ctx, TOKEN_PUNCTUATION, "(");
     if (status != VTA_OK)
@@ -2326,24 +2406,93 @@ static VTAErr parseDependencyLine(
  * \param popEdges      Transition for the POP.
  * \param pushEdges     Transition for the PUSH
 */
+/* Determine whether a dependency (including shorthand) is pending. */
+static int hasDependencies(const VTADependenciesTransition *edges)
+{
+    return edges->ex_ld || edges->ex_st || edges->ld_ex ||
+           edges->st_ex || edges->short_ld || edges->short_ex ||
+           edges->short_st;
+}
+
+/* Resolve a remote stage name against the current instruction's stage. */
+static VTAErr resolveShortDependencies(
+    VTAAsm kind,
+    VTADependenciesTransition *edges,
+    int isPush
+)
+{
+    int compute =
+        kind == ASM_GEMM || kind == ASM_GEMM_RST ||
+        kind == ASM_GEMM_DIAG || kind == ASM_ALU ||
+        kind == ASM_ACC_TO_INP;
+
+    if (edges->short_ld)
+    {
+        if (!compute)
+            return VTA_ERR_SYNTAX;
+        int *flag = isPush ? &edges->ex_ld : &edges->ld_ex;
+        if (*flag)
+            return VTA_ERR_SYNTAX;
+        *flag = 1;
+    }
+
+    if (edges->short_st)
+    {
+        if (!compute)
+            return VTA_ERR_SYNTAX;
+        int *flag = isPush ? &edges->ex_st : &edges->st_ex;
+        if (*flag)
+            return VTA_ERR_SYNTAX;
+        *flag = 1;
+    }
+
+    if (edges->short_ex)
+    {
+        int *flag = NULL;
+        if (kind == ASM_LOAD)
+            flag = isPush ? &edges->ld_ex : &edges->ex_ld;
+        else if (kind == ASM_STORE)
+            flag = isPush ? &edges->st_ex : &edges->ex_st;
+        else
+            return VTA_ERR_SYNTAX;
+
+        if (*flag)
+            return VTA_ERR_SYNTAX;
+        *flag = 1;
+    }
+
+    edges->short_ld = edges->short_ex = edges->short_st = 0;
+    return VTA_OK;
+}
+
+
 static VTAErr applyDependencies(
     VTAParsedInsn                   *parsedInsn,
     const VTADependenciesTransition *popEdges,
     const VTADependenciesTransition *pushEdges
 )
 {
+    VTADependenciesTransition pop = *popEdges;
+    VTADependenciesTransition push = *pushEdges;
+    VTAErr status = resolveShortDependencies(parsedInsn->kind, &pop, 0);
+    if (status != VTA_OK)
+        return status;
+    status = resolveShortDependencies(parsedInsn->kind, &push, 1);
+    if (status != VTA_OK)
+        return status;
+
     memset(&parsedInsn->deps, 0, sizeof(parsedInsn->deps));
 
     switch (parsedInsn->kind)
     {
         case ASM_LOAD:
             if (
-                popEdges->ex_st  ||
-                popEdges->ld_ex  ||
-                popEdges->st_ex  ||
-                pushEdges->ex_ld ||
-                pushEdges->ex_st ||
-                pushEdges->st_ex
+                pop.ex_st  ||
+                pop.ld_ex  ||
+                pop.st_ex  ||
+                push.ex_ld ||
+                push.ex_st ||
+                push.st_ex
             )
                 return VTA_ERR_SYNTAX;
 
@@ -2353,15 +2502,15 @@ static VTAErr applyDependencies(
                 parsedInsn->data.mem.memory_type == VTA_MEM_ID_WGT_DIAG
             )
             {
-                parsedInsn->deps.pop_next  = popEdges->ex_ld;
-                parsedInsn->deps.push_next = pushEdges->ld_ex;
+                parsedInsn->deps.pop_next  = pop.ex_ld;
+                parsedInsn->deps.push_next = push.ld_ex;
 
                 parsedInsn->data.mem.pop_next_dep  = parsedInsn->deps.pop_next;
                 parsedInsn->data.mem.push_next_dep = parsedInsn->deps.push_next;
             }
             else
             {
-                if (popEdges->ex_ld || pushEdges->ld_ex)
+                if (pop.ex_ld || push.ld_ex)
                     return VTA_ERR_SYNTAX;
             }
 
@@ -2369,17 +2518,17 @@ static VTAErr applyDependencies(
 
         case ASM_STORE:
             if (
-                popEdges->ex_ld  ||
-                popEdges->ld_ex  ||
-                popEdges->st_ex  ||
-                pushEdges->ex_ld ||
-                pushEdges->ex_st ||
-                pushEdges->ld_ex
+                pop.ex_ld  ||
+                pop.ld_ex  ||
+                pop.st_ex  ||
+                push.ex_ld ||
+                push.ex_st ||
+                push.ld_ex
             )
                 return VTA_ERR_SYNTAX;
 
-            parsedInsn->deps.pop_prev  = popEdges->ex_st;
-            parsedInsn->deps.push_prev = pushEdges->st_ex;
+            parsedInsn->deps.pop_prev  = pop.ex_st;
+            parsedInsn->deps.push_prev = push.st_ex;
 
             parsedInsn->data.mem.pop_prev_dep  = parsedInsn->deps.pop_prev;
             parsedInsn->data.mem.push_prev_dep = parsedInsn->deps.push_prev;
@@ -2391,10 +2540,10 @@ static VTAErr applyDependencies(
         case ASM_GEMM_DIAG:
         case ASM_ALU:
         case ASM_ACC_TO_INP:
-            parsedInsn->deps.pop_prev  = popEdges->ld_ex;
-            parsedInsn->deps.pop_next  = popEdges->st_ex;
-            parsedInsn->deps.push_prev = pushEdges->ex_ld;
-            parsedInsn->deps.push_next = pushEdges->ex_st;
+            parsedInsn->deps.pop_prev  = pop.ld_ex;
+            parsedInsn->deps.pop_next  = pop.st_ex;
+            parsedInsn->deps.push_prev = push.ex_ld;
+            parsedInsn->deps.push_next = push.ex_st;
 
             if (parsedInsn->kind == ASM_ALU)
             {
@@ -2422,14 +2571,14 @@ static VTAErr applyDependencies(
         case ASM_NOOP:
         case ASM_FINISH:
             if (
-                popEdges->ex_ld  ||
-                popEdges->ex_st  ||
-                popEdges->ld_ex  ||
-                popEdges->st_ex  ||
-                pushEdges->ex_ld ||
-                pushEdges->ex_st ||
-                pushEdges->ld_ex ||
-                pushEdges->st_ex
+                pop.ex_ld  ||
+                pop.ex_st  ||
+                pop.ld_ex  ||
+                pop.st_ex  ||
+                push.ex_ld ||
+                push.ex_st ||
+                push.ld_ex ||
+                push.st_ex
             )
                 return VTA_ERR_SYNTAX;
 
@@ -2545,12 +2694,7 @@ static VTAErr makeLT(
         )
         {
             // * un label cant appear after a pop and before an insn
-            if (
-                pendingPop.ex_ld ||
-                pendingPop.ex_st ||
-                pendingPop.ld_ex ||
-                pendingPop.st_ex
-            )
+            if (hasDependencies(&pendingPop))
             {
                 *errLine = ctx.lineNum;
                 return VTA_ERR_SYNTAX;
@@ -2574,12 +2718,7 @@ static VTAErr makeLT(
             VTAErr status;
 
             // * to avoid two POP for the same insn
-            if (
-                pendingPop.ex_ld ||
-                pendingPop.ex_st ||
-                pendingPop.ld_ex ||
-                pendingPop.st_ex
-            )
+            if (hasDependencies(&pendingPop))
             {
                 *errLine = ctx.lineNum;
                 return VTA_ERR_SYNTAX;
@@ -2611,7 +2750,7 @@ static VTAErr makeLT(
             strcmp(token.text, "FINISH")    == 0 ||
             strcmp(token.text, "NOOP")      == 0 ||
             strcmp(token.text, "LOAD")      == 0 ||
-            strcmp(token.text, "ACC_TO_INP")== 0 ||
+            (strcmp(token.text, "ACC_TO_INP")== 0 || strcmp(token.text, "GEMM.LOAD")== 0) ||
             strcmp(token.text, "STORE")     == 0 ||
             strcmp(token.text, "STOR")      == 0 ||
             strcmp(token.text, "FOR")       == 0
@@ -2674,12 +2813,7 @@ static VTAErr makeLT(
     }
 
     // * POP without insn
-    if (
-        pendingPop.ex_ld ||
-        pendingPop.ex_st ||
-        pendingPop.ld_ex ||
-        pendingPop.st_ex
-    )
+    if (hasDependencies(&pendingPop))
     {
         *errLine = ctx.lineNum;
         return VTA_ERR_SYNTAX;
@@ -2776,12 +2910,7 @@ static VTAErr encodeInstructions(
         )
         {
             // * no label between dep
-            if (
-                pendingPop.ex_ld ||
-                pendingPop.ex_st ||
-                pendingPop.ld_ex ||
-                pendingPop.st_ex
-            )
+            if (hasDependencies(&pendingPop))
                 return VTA_ERR_SYNTAX;
 
             getNextToken(&ctx);
@@ -2792,12 +2921,7 @@ static VTAErr encodeInstructions(
         {
             VTAErr status;
 
-            if (
-                pendingPop.ex_ld ||
-                pendingPop.ex_st ||
-                pendingPop.ld_ex ||
-                pendingPop.st_ex
-            )
+            if (hasDependencies(&pendingPop))
                 return VTA_ERR_SYNTAX;
 
             status = parseDependencyLine(&ctx, &token, &pendingPop);
@@ -2813,7 +2937,7 @@ static VTAErr encodeInstructions(
 
         if (
             strcmp(token.text, "LOAD")      == 0 ||
-            strcmp(token.text, "ACC_TO_INP")== 0 ||
+            (strcmp(token.text, "ACC_TO_INP")== 0 || strcmp(token.text, "GEMM.LOAD")== 0) ||
             strcmp(token.text, "STORE")     == 0 ||
             strcmp(token.text, "STOR")      == 0 ||
             strcmp(token.text, "FOR")       == 0 ||
@@ -2874,12 +2998,7 @@ static VTAErr encodeInstructions(
         return VTA_ERR_UNKNOWN_MNEMONIC;
     }
 
-    if (
-        pendingPop.ex_ld ||
-        pendingPop.ex_st ||
-        pendingPop.ld_ex ||
-        pendingPop.st_ex
-    )
+    if (hasDependencies(&pendingPop))
         return VTA_ERR_SYNTAX;
 
     return VTA_OK;

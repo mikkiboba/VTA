@@ -676,7 +676,7 @@ static int dTest_alu(int verbose)
         "lbl1_end:\n"
         "\n"
         "FOR (3, 4) UOP (lbl1_bgn, lbl1_end)\n"
-        "ALU.MIN(DST[0:2], -7)\n"
+        "ALU.MIN(-7)\n"
         "\n",
         verbose
     );
@@ -707,7 +707,7 @@ static int dTest_alu(int verbose)
         "lbl1_end:\n"
         "\n"
         "FOR (2, 5) UOP (lbl1_bgn, lbl1_end)\n"
-        "ALU.ADD(DST[1:4], SRC[1:4])\n"
+        "ALU.ADD\n"
         "\n",
         verbose
     );
@@ -761,7 +761,7 @@ static int dTest_gemm(int verbose)
         "lbl1_end:\n"
         "\n"
         "FOR (2, 4) UOP (lbl1_bgn, lbl1_end)\n"
-        "GEMM(ACC[0:3], INP[0:3], WGT[0:3])\n"
+        "GEMM\n"
         "\n",
         verbose
     );
@@ -801,7 +801,7 @@ static int dTest_gemm(int verbose)
         "lbl1_end:\n"
         "\n"
         "FOR (1, 6) UOP (lbl1_bgn, lbl1_end)\n"
-        "GEMM.RST(ACC[2:5])\n"
+        "GEMM.RST\n"
         "\n",
         verbose
     );
@@ -857,9 +857,9 @@ static int dTest_dependencies(int verbose)
         "LOAD dependencies",
         status,
         outBuffer,
-        "POP (EX->LD)\n"
+        "POP EX\n"
         "LOAD(INP[1], MEM[2, 1, 3, 3])\n"
-        "PUSH (LD->EX)\n\n",
+        "PUSH EX\n\n",
         verbose
     );
 
@@ -898,9 +898,9 @@ static int dTest_dependencies(int verbose)
         "STORE dependencies",
         status,
         outBuffer,
-        "POP (EX->ST)\n"
+        "POP EX\n"
         "STOR(MEM[10, 1, 2, 2], ACC[4])\n"
-        "PUSH (ST->EX)\n\n",
+        "PUSH EX\n\n",
         verbose
     );
 
@@ -942,10 +942,10 @@ static int dTest_dependencies(int verbose)
         "   0, 0, 0\n"
         "lbl1_end:\n"
         "\n"
-        "POP (LD->EX, ST->EX)\n"
+        "POP LD, ST\n"
         "FOR (1, 1) UOP (lbl1_bgn, lbl1_end)\n"
-        "GEMM(ACC[0:1], INP[0:1], WGT[0:1])\n"
-        "PUSH (EX->LD, EX->ST)\n"
+        "GEMM\n"
+        "PUSH LD, ST\n"
         "\n",
         verbose
     );
@@ -2971,7 +2971,7 @@ static int rtTest_roundTripGemmDiag(int verbose)
         return 1;
     }
 
-    if (strstr(disassembled, "GEMM.DIAG(") == NULL)
+    if (strstr(disassembled, "GEMM.DIAG\n") == NULL)
     {
         printf("%s GEMM.DIAG mnemonic missing.\n", FAIL_CHAR);
         return 1;
@@ -3092,7 +3092,7 @@ static int rtTest_roundTripAluDot(int verbose)
         return 1;
     }
 
-    if (strstr(disassembled, "ALU.DOT(") == NULL)
+    if (strstr(disassembled, "ALU.DOT\n") == NULL)
     {
         printf("%s ALU.DOT mnemonic missing.\n",
                FAIL_CHAR);
@@ -3233,7 +3233,7 @@ static int rtTest_roundtripAluShi(int verbose)
     );
 
     if (status != VTA_OK ||
-        strstr(output, "ALU.SHI(") == NULL)
+        strstr(output, "ALU.SHI\n") == NULL)
     {
         printf("%s Disassembly failed.\n", FAIL_CHAR);
         return 1;
@@ -3513,6 +3513,116 @@ static int rtTest_roundtripAccToInp(int verbose)
 }
 
 
+static int rtTest_compactSyntax(int verbose)
+{
+    printHeader("ROUND-TRIP", "Compact syntax and legacy compatibility");
+    const char *legacy =
+        "begin:\n"
+        "0, 0, 0\n"
+        "end:\n"
+        "POP (LD->EX, ST->EX)\n"
+        "FOR (2, 1) UOP (begin, end) FACTORS(1, 0, 1, 0, 0, 0)\n"
+        "GEMM(ACC[0:1], INP[0:1], WGT[0:1])\n"
+        "PUSH (EX->LD, EX->ST)\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "ALU.ADD(DST[0:1], 7)\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "ALU.ADD(DST[0:1], SRC[0:1])\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "GEMM.RST(ACC[0:1])\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "GEMM.DIAG(ACC[0:1], INP[0:1], WGT[0:1])\n";
+    const char *compact =
+        "begin:\n"
+        "0, 0, 0\n"
+        "end:\n"
+        "POP LD, ST\n"
+        "FOR (2, 1) UOP (begin, end) FACTORS(1, 0, 1, 0, 0, 0)\n"
+        "GEMM\n"
+        "PUSH LD, ST\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "ALU.ADD(7)\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "ALU.ADD\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "GEMM.RST\n"
+        "FOR (1, 1) UOP (begin, end)\n"
+        "GEMM.DIAG\n";
+
+    VTAGenericInsn first[16] = {0}, second[16] = {0}, third[16] = {0};
+    VTAUop uf[16] = {0}, us[16] = {0}, ut[16] = {0};
+    int ni = 0, nu = 0, mi = 0, mu = 0, ri = 0, ru = 0;
+    char out[OUT_BUF_SIZE] = {0};
+    VTAErr rc = vtaAssemble(legacy, first, 16, &ni, uf, 16, &nu);
+    if (rc != VTA_OK)
+        goto fail;
+    rc = vtaAssemble(compact, second, 16, &mi, us, 16, &mu);
+    if (rc != VTA_OK || ni != mi || nu != mu ||
+        memcmp(first, second, ni * sizeof(VTAGenericInsn)) ||
+        memcmp(uf, us, nu * sizeof(VTAUop)))
+        goto fail;
+    rc = vtaDisassemble(second, mi, us, mu, out, sizeof(out));
+    if (rc != VTA_OK || !strstr(out, "POP LD, ST\n") ||
+        !strstr(out, "PUSH LD, ST\n") ||
+        !strstr(out, "GEMM.DIAG\n") ||
+        !strstr(out, "ALU.ADD(7)\n"))
+        goto fail;
+    rc = vtaAssemble(out, third, 16, &ri, ut, 16, &ru);
+    if (rc != VTA_OK || mi != ri || mu != ru ||
+        memcmp(second, third, mi * sizeof(VTAGenericInsn)) ||
+        memcmp(us, ut, mu * sizeof(VTAUop)))
+        goto fail;
+
+    /* Load/Store dependencies also preserve the original token bits. */
+    const char *legacy_transfer =
+        "POP (EX->LD)\n"
+        "LOAD(INP[0], MEM[3, 1, 1, 1])\n"
+        "PUSH (LD->EX)\n"
+        "POP (EX->ST)\n"
+        "STOR(MEM[4, 1, 1, 1], ACC[0])\n"
+        "PUSH (ST->EX)\n";
+    const char *compact_transfer =
+        "POP EX\n"
+        "LOAD(INP[0], MEM[3, 1, 1, 1])\n"
+        "PUSH EX\n"
+        "POP EX\n"
+        "STOR(MEM[4, 1, 1, 1], ACC[0])\n"
+        "PUSH EX\n";
+    memset(first, 0, sizeof(first));
+    memset(second, 0, sizeof(second));
+    ni = nu = mi = mu = 0;
+    rc = vtaAssemble(legacy_transfer, first, 16, &ni, uf, 16, &nu);
+    if (rc != VTA_OK)
+        goto fail;
+    rc = vtaAssemble(compact_transfer, second, 16, &mi, us, 16, &mu);
+    if (rc != VTA_OK || ni != mi || nu != mu ||
+        memcmp(first, second, ni * sizeof(VTAGenericInsn)))
+        goto fail;
+
+    /* A short dependency cannot point to the instruction's own stage. */
+    rc = vtaAssemble("LOAD(INP[0], MEM[0, 1, 1, 1])\nPUSH LD\n",
+                     third, 16, &ri, ut, 16, &ru);
+    if (rc != VTA_ERR_SYNTAX)
+        goto fail;
+
+    /* The weight index is range-checked independently of dst_idx. */
+    char invalid[128];
+    snprintf(invalid, sizeof(invalid), "0, 0, %llu\n",
+             (unsigned long long)(1ULL << VTA_LOG_WGT_BUFF_DEPTH));
+    rc = vtaAssemble(invalid, third, 16, &ri, ut, 16, &ru);
+    if (rc != VTA_ERR_OUT_OF_RANGE)
+        goto fail;
+
+    printf("%s compact and verbose encodings match.\n", PASS_CHAR);
+    return 0;
+fail:
+    if (verbose)
+        printf("Compact assembly validation failed (last status %d).\n", rc);
+    printf("%s compact assembly validation failed.\n", FAIL_CHAR);
+    return 1;
+}
+
+
 static void roundTrip_runTests(int *error, int verbose)
 {
     *error += rtTest_roundtripLoad(verbose);
@@ -3522,6 +3632,7 @@ static void roundTrip_runTests(int *error, int verbose)
     *error += rtTest_roundtripAluShi(verbose);
     *error += rtTest_roundtripWgtDiagLoad(verbose);
     *error += rtTest_roundtripAccToInp(verbose);
+    *error += rtTest_compactSyntax(verbose);
 }
 
 
@@ -3541,5 +3652,5 @@ int main(void)
         printf("\n✔ - ALL TEST HAVE BEEN SUCCESSFULLY HANDLED!\n\n");
 
     printf(">> TEST SUITE COMPLETED.\n\n");
-    return 0;
+    return error > 0 ? 1 : 0;
 }
