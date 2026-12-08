@@ -19,70 +19,82 @@
 {
 	name = {DNN},
 	description = {Deep Neural Network,
-					a neural network composed of multiple layers of computational units that learn representation of data in a progressive way
-	}
+					a neural network composed of multiple layers of computational units that learn representation of data in a progressive way}
 }
 \newglossaryentry{CNN}{
 	name = {CNN},
 	description = {Convolutional Neural Network,
-					a type of neural network that uses convolutional layers to extract spatial features from data, more particularly images
-	}
+					a type of neural network that uses convolutional layers to extract spatial features from data, more particularly images}
 }
 \newglossaryentry{TPU}
 {
 	name = {TPU},
 	description = {Tensor Processing Unit,
-					a specialised hardware accelerator developed by Google with the goal of executing machine learning computation efficiently, especially tensor operations
-	}
+					a specialised hardware accelerator developed by Google with the goal of executing machine learning computation efficiently, especially tensor operations}
 }
 \newglossaryentry{VTA}{
 	name = {VTA},
 	description = {Versatile Tensor Accelerator,
-					an open-source, configurable hardware accelerator designed to execute deep learning workloads and support the exploration of accelerator architectures.
-	}
+					an open-source, configurable hardware accelerator designed to execute deep learning workloads and support the exploration of accelerator architectures}
 }
 \newglossaryentry{ISA}{
 	name = {ISA},
 	description = {Instruction Set Architecture,
-					the specification of the instructions and operations supported by a processor, defining the interface between software and hardware
-	}
+					the specification of the instructions and operations supported by a processor, defining the interface between software and hardware}
 }
 \newglossaryentry{GEMM}{
 	name = {GEMM},
 	description = {General Matrix Multiplication,
-					a matrix multiplication operation in which two matrices are multiplied and the result is accumulated into a third matrix, commonly used in machine learning computations
-	}
+					a matrix multiplication operation in which two matrices are multiplied and the result is accumulated into a third matrix, commonly used in machine learning computations}
 }
 \newglossaryentry{ReLU}{
 	name = {ReLU},
 	description = {Rectified Linear Unit,
-					a non-linear activation function that outputs the maximum between its input and zero, commonly used in nerual networks
-	}
+					a non-linear activation function that outputs the maximum between its input and zero, commonly used in nerual networks}
 }
 \newglossaryentry{MAC}{
 	name = {MAC},
 	description = {Multiply-Accumulate,
-					an arithmetic operation that multuplies two values and adds their product to an accumulated result, used mostly in digital processing and neural network computations
-	}	
+					an arithmetic operation that multuplies two values and adds their product to an accumulated result, used mostly in digital processing and neural network computations}	
 }
 \newglossaryentry{MBConv}{
 	name = {MBConv},
 	description = {Mobile Inverted Bottleneck Convolution,
-					a convolutional block that expands the input channels, applies depthwise convolution, and then projects the features back to asmaller dimensionality, often used in residual connections and implemented in EfficientNet
-	}	
+					a convolutional block that expands the input channels, applies depthwise convolution, and then projects the features back to asmaller dimensionality, often used in residual connections and implemented in EfficientNet}	
+}
+\newglossaryentry{UOP}{
+	name = {UOP},
+	description = {Micro-operation, a low-level operation specifying the 
+					local tensor addresses used by the VTA Compute module}
+}
+\newglossaryentry{FPGA}{
+	name = {FPGA},
+	description = {}
+}
+\newglossaryentry{ALU}{
+	name = {ALU},
+	description = {}
+}
+\newglossaryentry{DRAM}{
+	name = {DRAM},
+	description = {}
+}
+\newglossaryentry{SRAM}{
+	name = {SRAM},
+	description = {}
 }
 
 \hypersetup{pdftitle={Assembler and disassembler for VTA},pdfauthor={Michele Saraceno}}
 
-\title{Assembler and disassembler for VTA}
-\author{---}
-\IDnumber{---}
+\title{Enhancing the Versatile Tensor Accelerator to \\ support fused depthwise separable convolution}
+\author{Michele Saraceno}
+\IDnumber{1905065}
 \course{Master's Degree in Computer Science}
 \courseorganizer{Faculty of Information Engineering, Informatics, and Statistics}
 \AcademicYear{2025/2026}
-\advisor{Prof. ---}
-\coadvisor{Spero qualcuno di simpatico}
-\authoremail{---.---@studenti.uniroma1.it}
+\advisor{Prof. Marco Raoul Marini}
+%\coadvisor{Spero qualcuno di simpatico}
+\authoremail{saraceno.1905065@studenti.uniroma1.it}
 \copyyear{2026}
 
 \thesistype{Tesi di Laurea Magistrale}
@@ -90,9 +102,9 @@
 \begin{document}
 	\frontmatter
 	\maketitle
-	\dedication{Dedicato a\\ me}
+	\dedication{Dedicated to whoever will spare\\ some minutes of their time to read it}
 	\begin{abstract}
-		Questa tesi parla di me.
+		Questo lo faccio per ultimo.
 	\end{abstract}
 	\tableofcontents
 	
@@ -839,9 +851,177 @@
 	
 	The following chapter introduces the architecture and programming model of \gls{VTA}, providing the basis for studying how these convolutional operations can be represented and executed on a programmable tensor accelerator.
 	
-	\chapter{TODO: capitolo su vta}
+	\chapter{Versatile Tensor Accelerator}
+	\label{chap:vta}
 	
-
+	The previous chapter introduced the structure of convolutional operations, emphasising the difference between dense channel mixing and the independent channel processing performed by depthwise convolution.
+	However, the execution of these operations on specialised hardware does not depent only on the number of arithmetic operations, but also on the programming interface and the organisation of the local memories.
+	
+	This chapter presents the original architecture and programming model of the Versatile Tensor Accelerator (\gls{VTA}). It describes its relationship with the Apache TVM software stack, its processing units, its memory hierarchy, and the two-level instruction set used to coordinate data transfer and tensor computations.
+	Particular attention is given to the micro-operations (\gls{UOP}s) and inter-stage dependencies, since they are fundamental to understand the assembler developed in this work and the execution strategies that are investigated in the subsequent chapters.
+	
+	\section{VTA and the Apache ecosystem}
+	\label{sec:vta-tvm}
+	
+	\gls{VTA} is an open-source, configurable accelerator architecture that has been developed within the Apache ecosystem. It was designed as a platform for studying the interaction between specialised hardware, compiler transformations, and deep learning workloads.
+	Unlike a fixed-function accelerator that supports only a predetermined operator, \gls{VTA} owns a programmable interface through which software can control the movement of the data and perform tensor operations.\cite{moreau2019hardwaresoftwareblueprintflexibledeep}
+	
+	In a conventional TVM workflow, high-level tensor computations are lowered through a sequence of compiler transformations. These transformations can choose a data layout, divide a computation into smaller tiles, and map supported operations. \gls{VTA} architecture is parametrisable, allowing designers to have different tensor dimensions, data types, local memory capacities, and other features according to the constraints of the target hardware.\cite{moreau2019hardwaresoftwareblueprintflexibledeep}
+	
+	THe relationship between TVM and \gls{VTA} is important because the accelerator is not intended to execute arbitrary high-level neural network operations directly. For instance, a convolutional layer must first be represented as a sequence of computations and memory transfoers supported by the hardware.
+	THis transformation is usually performed by the compiler and the runtime, which translate an higher-level program into the instruction stream interpreted by the accelerator.
+	The TVM compiler is responsible for operations such as tensor scheduling, loop transformations, and the mapping of computations to specialised hardware instructions. After that, the \gls{VTA} runtime manages device-related tasks, such as memory allocation, instruction generation, and execution. 
+	This work division makes it possible to explore different kinds of hardware configurations while keeping the programming interface based on tensor operations.\cite{chen2018tvmautomatedendtoendoptimizing, tvm-vta-2018}
+	
+	Figure~\ref{fig:vta-stack} illustrates the relationship between the software stack and accelerator. It represents a simplified view of the reference workflow; it does not imply that every \gls{VTA} program has to be produced by the complete TVM compiler. 
+	For example, assembler presented in this thesis provides an alternative way of generating \gls{VTA} instructions directly from a textual representation, alloweing their behaviour to be examined at a lower level.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.9\linewidth]{imgs/vtaStack.pdf}
+		\caption{Simplified representation of the software stack used to generate and execute VTA programs.\cite{tvm-vta-2018, moreau2019hardwaresoftwareblueprintflexibledeep}}
+		\label{fig:vta-stack}
+	\end{figure}
+	
+	Another relevant characteristic of \gls{VTA} is the availability of software-based execution. In addition to \gls{FPGA} implementations, the original project provides a functional simulator that can interpret instructions sequences on a conventional computer. This is useful for the development of an assembler and the study of additional operations, since the behaviour of hte instructions can be tested withou implementing the corresponding hardware first.\cite{tvm-vta-2018}
+	
+	\section{Hardware architecture}
+	\label{sec:vta-architecture}
+	
+	The design of \gls{VTA} follows a \emph{decoupled access-execute} architecture organisation, in which memory transfers and arithmetic computationa are handled by different modules for processing. Instead of requiring each operation to access external memory directly, data are transferred to local buffers and processed by specialised units.
+	Using this approach could reduce repeated memory accesses and alows different stages to execute concurrently when the dependencies are respected.\cite{moreau2019hardwaresoftwareblueprintflexibledeep, vta-hw-spec}
+	
+	\subsection{Processing modules}
+	\label{subsec:vta-modules}
+	
+	The reference \gls{VTA} architecture possesses four main modules, \emph{Fetch}, \emph{Load}, \emph{Computer}, and \emph{Store}.
+	However, the execution pipeline is usually described as a three-stage Load--Compute--Store, with the implicit Fetch module, since is responsible for reading and distributing the instructions rather than performing a separate tensor computation.
+	
+	The \emph{Fetch} module reads the binary instruction stream from the external memory and distributes each instruction to the appropriate command queue. The instructions are then processed by the other modules according to their type and to the state of their dependencies.
+	
+	The \emph{Load} module transfers input acrivations and weights from the external memory into the corresponding local buffers. Its goal is to prepare the operands that will be consumed by the computation stage.
+	
+	The \emph{Compute} module performs the arithmetic operations. It contains a matrix multiplicatiion engine referred as the \gls{GEMM} core, and a tensor Arithmetic Logic Unit (\gls{ALU}).
+	It manages the accumulator storage and the micro-operations used to control the execution of these units. Some \texttt{LOAD} instructions, such as the ones that target the micro-operation buffer or the accumulator, are handled in this execution context rather than by the ordinary Load stage.
+	
+	Lastly, the \emph{Store} module transfers the computer output from the local output storage to the external memory. 
+	These modules communicate via command queues, local buffers, and dependency queues, as represented in Figure~\ref{fig:vta-stack}.\cite{vta-hw-spec}
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.9\linewidth]{imgs/vtaArchitecture.pdf}
+		\caption{Simplified hardware organisation of VTA, showing the processing modules and their relationship with the local memories.\cite{moreau2019hardwaresoftwareblueprintflexibledeep, vta-hw-spec}}
+		\label{fig:vta-architecture}
+	\end{figure}
+	
+	By separating these stages, for example, it is possible to load a new input tile while the Compute module is processing a previously loaded one.
+	However, the presence of multiple modules does not guarantee that their operations can overlap all the time. If two operations access the same memory region, their execution must be controlled so that data are neither read before they are available or overwritte before they have been consumed. This issue is dealt through the dependancy mechanism described later in this chapter.
+	
+	\subsection{Memory hierarchy}
+	\label{subsec:vta-memory}
+	
+	\gls{VTA} utilises a memory hierarchy made of external memory, generally referred as \gls{DRAM}, and smaller on-chip buffers. Each local buffer is dedicated to a particular class of data, rather than acting as a general-purpose cache. This distinction is important because the movement of data between \gls{DRAM} and local memories is explicitly described by the program.\cite{vta-hw-spec}
+	
+	The principal local memories are the following:
+	\begin{itemize}
+		\item \textbf{Input buffer}: stores the activation tiles that will be used as operands by the \gls{GEMM} core.
+		\item \textbf{Weight buffer}: stores the weight tiles require by the matrix multiplication operations.
+		\item \textbf{Accumulator buffer}: stores temporarily the partial and final results of computations before the are written to the output or processed by the \gls{ALU}.
+		\item \textbf{Micro-operation buffer}: stores the sequence of \gls{UOP}s that determine which local tensor elements are accessed by the Compute module.
+	\end{itemize}
+	
+	These memories are organised around the data types and tensor dimensions supported by the configured accelerator.
+	As a consequence, the number of elements that can be stored in each buffer depends both on its capacity in bytes and on the shape of the stored tensor tiles.\cite{vta-hw-spec}
+	
+	For example, the weight buffer does not necessarily store a single scalar weight at each address. Its entries could represent complete weight tiles with dimensions defined by the \gls{GEMM} core. This is the same for input and accumulator addresses. Therefore, a local memory index in a \gls{VTA} instruction should not automatically be interpreted as a scalar index or a byte address.
+	
+	The \texttt{LOAD} and \texttt{STORE} instructions describe the transfers between external and internal local memory. A memory instruction contains fields specified the source and destination addresses, the dimensions of the transfer, and a stride that can be used to represent a two-dimensional access pattern.
+	Padding fields are also provided in the encoding. These allow some padding operations to be represented during a transfer instead of requiring every padded element to be generated by an independent computation.\cite{vta-hw-spec}
+	
+	Given the limited capacity of the local buffers, a large computation must be divided into tiles. The amount of data moved between \gls{DRAM} and \gls{SRAM} dependson how these tiles are chosen and how often previously loaded values can be reused.
+	This aspect has big relevance for the depthwise separable convolution, in which the first convolutional stage produces intermediate values that must be used by the second stage.
+	
+	\subsection{GEMM core and tensor ALU}
+	\label{subsec:vta-compute}
+	
+	The main computational component of \gls{VTA} is the \gls{GEMM} core, which performs blocked matrix multiplication. It takes input and weight tiles from the local memories and accumulates their product into the accumulator buffer.
+	The dimensions of these tiles are controlled by hardware parameters, named \texttt{BATCH}, \texttt{BLOCK\_IN}, and \texttt{BLOCK\_OUT}.\cite{tvm-vta-matmul, vta-hw-spec}
+	
+	For a single operations, the input. weight, and accumulator tiles could be represented as
+	\begin{equation}
+		X \in \mathbb{Z}^{B\times I}, \qquad
+		W \in \mathbb{Z}^{O\times I}, \qquad
+		A \in \mathbb{Z}^{B\times O},
+	\end{equation}
+	where $B$, $I$, and $O$ correspond respectively to \texttt{BATCH}, \texttt{BLOCK\_IN}, and \texttt{BLOCK\_OUT}.
+	The multiplication performed by the \gls{GEMM} core can be expressed as 
+	\begin{equation}
+		\label{eq:gemm-core-mul}
+		A_{b,o} \leftarrow A_{b,o} + \sum_{i=0}^{I-1} X_{b,i}\,W_{o,i}.
+	\end{equation}
+	
+	The equation \ref{eq:gemm-core-mul} describes the logical computation without forcing a particular byte-level layout to the operands. In this kind of representation, each accumulator value depends on multiple input values and on their corresponding weights. This makes \gls{GEMM} suited for dense operations, in which each output channel combines information coming from different input channels.
+	
+	The tensor \gls{ALU} provides additional arithmetical operations on the values stored in the accumulator, including addition, multiplication, minimum, maximum, and right shift. Depending on the selected operation, the second operand can be another tensor value or an immediate constant contained in the task instruction.\cite{vta-hw-spec, vta-hw-guide}
+	These operations are useful for implementing activation functions and some forms of fixed-point arithmetic that follow a matrix multiplication.
+	
+	An important distinction is that the \gls{GEMM} core and the \gls{ALU} process values according to the numeric formats selected for the architecture. Input activations and weights can use low-precision representations, while accumulators usually have a wider representation to hold partial sums.
+	
+	\section{Instruction set architecture}
+	\label{sec:vta-isa}
+	
+	As stated previously, \gls{VTA} is programmable via an instruction stream. Instead of individual scalar operations of general purpose processors, the instructions are designed for tensor computations and transfers of entire data regions. The architecture divides the instructions used to coordinate these operations and the \gls{UOP}s that specify the local addresses involved in the computations. This kind of organisation is known as two-level \gls{ISA}.\cite{moreau2019hardwaresoftwareblueprintflexibledeep, vta-hw-guide}
+	
+	\subsection{Task level instructions}
+	\label{subsec:vta-task-instructions}
+	
+	The first level of the \gls{ISA} is made of task level instructions, which describe operations that may require multple cycles of execution. In the reference instruction encoding considered in thsi work, each task instruction occupies 128 bits, and the opcode field selects its main behaviour.\cite{vta-hw-spec} The five main opcodes supported by the original configuration are shown in table~\ref{tab:vta-opcodes}.
+	
+	\begin{table}[htbp]
+		\centering
+		\small
+		\begin{tabular}{|l|p{0.70\linewidth}|}
+			\hline
+			\textbf{Instruction} & \textbf{Description} \\
+			\hline
+			\texttt{LOAD} & Transfers data from external memory into a selected local buffer. \\
+			\hline
+			\texttt{STORE} & Transfers computed results from local storage to external memory. \\
+			\hline
+			\texttt{GEMM} & Executes a sequence of matrix multiplication micro-operations, with optional accumulator reset. \\
+			\hline
+			\texttt{ALU} & Executes a sequence of tensor arithmetic micro-operations. \\
+			\hline
+			\texttt{FINISH} & Marks the completion of the instruction program. \\
+			\hline
+		\end{tabular}
+		\caption{Main task level opcodes in the original VTA instruction specification.\cite{vta-hw-spec}}
+		\label{tab:vta-opcodes}
+	\end{table}
+	
+	A \texttt{LOAD} instruction contains the information that is required to read data from \gls{DRAM} and place them in a on-chip memory region. In the same way, a \texttt{STORE} instruction prepares the data that must be written back to the external memory.
+	Meanwhile, \texttt{GEMM} and \texttt{ALU} instruction contain parameters that control the execution of the Compute module. They identify a sequence of micro-operations and specify how the sequence is repreated on a tansor region.
+	
+	Each instruction also has fields for the dependencies used to coordinate execution with the other modules, they are explained in section~\ref{subsec:vta-dependencies}.	
+	
+	\subsection{Micro-operations}
+	\label{subsec:vta-uops}
+	
+	The second level of the \gls{ISA} is made of micro-operations (\gls{UOP}s). Differently from the task level instructions that select the operation to perform, \gls{UOP}s specify the local tensor addresses involved in the operation. In the original configuration, a micro-operation occupies 32 bits.\cite{vta-hw-spec}
+	
+	For a \gls{GEMM} operation, a \gls{UOP} has three main indices: the destination index in the accumulator buffer, the source index in the input buffer, and the index of the weight tile.
+	These values identify local tensor tiles, not arbitrary positions in the external \gls{DRAM}. The task instruction and the \gls{UOP} provide complementary information: the former says how the computation in performed, while the latter where its operands are located.
+	
+	A \texttt{\gls{GEMM}} or \texttt{\gls{ALU}} instruction can execute an entire sequence of \gls{UOP}s, identified by the fields \texttt{uop\_bgn} and \texttt{uop\_end}, which define the range in the micro-operation buffer.
+	The first index in included in the range, while the second one is excluded. For example, the range $[1, 4)$ executes the \gls{UOP}s with indices 2, 3, and 4.
+	
+	Being able to separate these two levels makes it possible to reuse the same \gls{UOP}s across different tensor tiles, reducing the number of entries required to described a computation that gets repreated.
+	
+	\begin{figure}[htbp]
+		\centering
+		content...
+	\end{figure}
+					
 	\backmatter
  	\bibliographystyle{unsrt}
 	\bibliography{references}
