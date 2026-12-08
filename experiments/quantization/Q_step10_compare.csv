@@ -1,0 +1,4 @@
+case,bytes_total,saving_percent_vs_first,inp_load_nbytes,wgt_load_nbytes,acc_load_nbytes,uop_load_nbytes,out_store_nbytes,gemm_counter,alu_counter,dense_mac_counter,diag_mac_counter
+BASE,1325448,0.0,165888,1053184,4096,1928,100352,257152,62720,51380224,903168
+KO256,706376,46.7066,331776,266752,4096,3400,100352,313600,94080,51380224,1806336
+KO128,1037096,21.7551,663552,266752,4096,2344,100352,426496,156800,51380224,3612672

@@ -1,0 +1,54 @@
+{
+  "all_equal_to_CPU_reference": true,
+  "note": "Simulator functional counters, not cycle-accurate performance data",
+  "records": {
+    "KO128": {
+      "ALU_vector_ops": 156800,
+      "GEMM_microops": 426496,
+      "acc_load_nbytes": 4096,
+      "inp_load_nbytes": 663552,
+      "out_store_nbytes": 100352,
+      "output_bytes": 100352,
+      "saved_vs_M19Q_pct": 78.9348,
+      "total_DRAM_bytes": 1037096,
+      "uop_load_nbytes": 2344,
+      "wgt_load_nbytes": 266752
+    },
+    "KO256": {
+      "ALU_vector_ops": 94080,
+      "GEMM_microops": 313600,
+      "acc_load_nbytes": 4096,
+      "inp_load_nbytes": 331776,
+      "out_store_nbytes": 100352,
+      "output_bytes": 100352,
+      "saved_vs_M19Q_pct": 85.6523,
+      "total_DRAM_bytes": 706376,
+      "uop_load_nbytes": 3400,
+      "wgt_load_nbytes": 266752
+    },
+    "M19Q": {
+      "ALU_vector_ops": 50176,
+      "GEMM_microops": 257152,
+      "acc_load_nbytes": 802816,
+      "inp_load_nbytes": 344064,
+      "out_store_nbytes": 100352,
+      "output_bytes": 100352,
+      "saved_vs_M19Q_pct": 0.0,
+      "total_DRAM_bytes": 4923272,
+      "uop_load_nbytes": 1416,
+      "wgt_load_nbytes": 3674624
+    },
+    "SPATIAL_CB64": {
+      "ALU_vector_ops": 62720,
+      "GEMM_microops": 257152,
+      "acc_load_nbytes": 4096,
+      "inp_load_nbytes": 165888,
+      "out_store_nbytes": 100352,
+      "output_bytes": 100352,
+      "saved_vs_M19Q_pct": 73.0779,
+      "total_DRAM_bytes": 1325448,
+      "uop_load_nbytes": 1928,
+      "wgt_load_nbytes": 1053184
+    }
+  }
+}
