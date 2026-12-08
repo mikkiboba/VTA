@@ -10,6 +10,7 @@ The functional simulator (not this Python file) must validate generated assembly
 """
 
 from __future__ import annotations
+from asm_syntax import compact_assembly
 
 import argparse
 import json
@@ -454,7 +455,7 @@ def generate(root: Path, case: str, height: int, width: int,
     asm_path.parent.mkdir(parents=True,exist_ok=True)
     for name,payload in buffers.items():
         (data_dir/name).write_bytes(payload)
-    asm_path.write_text(code,encoding="utf-8")
+    asm_path.write_text(compact_assembly(code),encoding="utf-8")
     (data_dir/"config.json").write_text(json.dumps(config,indent=2)+"\n",encoding="utf-8")
     print(f"Shape: {height}x{width}x{cin} -> {cout}; tile={tile_h}x{tile_w}; tiles={p.num_tiles}")
     print(f"ACC_DW=[0:{p.pixels}), ACC_PW=[{p.pixels}:{p.pixels*(1+p.go)})")

@@ -10,6 +10,7 @@ A reference CPU implementation uses independently centered activations.
 """
 
 from __future__ import annotations
+from asm_syntax import compact_assembly
 
 import argparse
 import json
@@ -464,7 +465,7 @@ def main() -> None:
         sat = prepare_buffers(plan,arrays,args,data_dir)
         asm = assemble(plan,args.dw_shift,args.pw_shift,args.zdw,args.zout)
         asm_path.parent.mkdir(parents=True,exist_ok=True)
-        asm_path.write_text(asm,encoding="utf-8")
+        asm_path.write_text(compact_assembly(asm),encoding="utf-8")
         config = build_config(plan)
         (data_dir/"config.json").write_text(json.dumps(config,indent=2)+"\n",encoding="utf-8")
         # Check expected mnemonic counts. Note: 1 FOR+GEMM per PW chunk.

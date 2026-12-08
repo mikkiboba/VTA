@@ -11,6 +11,7 @@ The inference model is deliberately small and fully specified:
 No new simulator opcode is required. The CPU reference computes from
 centered activations and original biases, independently of corrected bias.
 """
+from asm_syntax import compact_assembly
 
 import json
 import random
@@ -286,7 +287,7 @@ def main() -> None:
             },
         },
     }
-    ASM.write_text(make_asm(), encoding="utf-8")
+    ASM.write_text(compact_assembly(make_asm()), encoding="utf-8")
     (DATA_DIR / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
     asm = ASM.read_text(encoding="utf-8")

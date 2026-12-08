@@ -120,7 +120,7 @@ def numerical_case(h,w,th,tw,cin,cout,group,seed):
     # Check program emits exact tensor bytes when generated as files.
     with tempfile.TemporaryDirectory() as tmp:
         _,_,asm_path,out=ko.generate(Path(tmp),'testcase',h,w,th,tw,cin,cout,group,seed)
-        assert asm_path.read_text()==asm
+        assert asm_path.read_text()==ko.compact_assembly(asm)
         assert (out/'expected.bin').read_bytes()==expected.tobytes()
         assert (out/'pw_weights.bin').read_bytes()==compact['pw_weights.bin']
     return len(asm.splitlines()),base.instruction_count(asm),l.total_uops,profile

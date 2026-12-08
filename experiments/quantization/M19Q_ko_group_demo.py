@@ -14,6 +14,7 @@ The Python CPU/packing and structural checks are NOT a C++ VTA FSIM pass.
 """
 
 from __future__ import annotations
+from asm_syntax import compact_assembly
 
 import argparse
 import json
@@ -352,7 +353,7 @@ def generate(root:Path,case:str,height:int,width:int,tile_h:int,tile_w:int,
     for name,payload in compact.items():
         (datadir/name).write_bytes(payload)
     (datadir/'config.json').write_text(json.dumps(cfg,indent=2)+'\n')
-    asm.write_text(code,encoding='utf-8')
+    asm.write_text(compact_assembly(code),encoding='utf-8')
     profile=predicted_profile(p,layout)
     print(f'Shape: {height}x{width}x{cin} -> {cout}; tile={tile_h}x{tile_w}; Ko={ko}, groups={layout.groups}')
     print(f'WGT PW resident per group: {p.gi*layout.ko*base.WGT_BYTES} B; DW {p.dw_blocks*base.WGT_BYTES} B')

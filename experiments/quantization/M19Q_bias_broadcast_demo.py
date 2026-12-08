@@ -8,6 +8,7 @@ The functional VTA C++ simulator, not this script, is the final execution test.
 """
 
 from __future__ import annotations
+from asm_syntax import compact_assembly
 
 import argparse
 import json
@@ -193,7 +194,7 @@ def generate(root: Path, case: str, height: int, width: int, tile_h: int,
     asm_path.parent.mkdir(parents=True, exist_ok=True)
     for name, blob in compact.items():
         (data_dir / name).write_bytes(blob)
-    asm_path.write_text(code, encoding="utf-8")
+    asm_path.write_text(compact_assembly(code), encoding="utf-8")
     (data_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     print(f"Shape: {height}x{width}x{cin} -> {cout}; tile={tile_h}x{tile_w}; mode={p.pw_mode}")
     print(f"ACC_DW=[0:{p.pixels}), ACC_PW=[{p.pixels}:{dw_scratch})")

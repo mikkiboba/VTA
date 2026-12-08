@@ -15,6 +15,7 @@ Requires NumPy; running the emitted ASM requires the extended VTA simulator.
 """
 
 from __future__ import annotations
+from asm_syntax import compact_assembly
 
 import argparse
 import json
@@ -353,7 +354,7 @@ def generate(root: Path, case: str, width: int, cin: int, cout: int,
     asm_path.parent.mkdir(parents=True,exist_ok=True)
     for name,payload in buffers.items():
         (data_dir/name).write_bytes(payload)
-    asm_path.write_text(code, encoding="utf-8")
+    asm_path.write_text(compact_assembly(code), encoding="utf-8")
     (data_dir/"config.json").write_text(json.dumps(build_config(p,code),indent=2)+"\n")
     print(f"Shape: 1x{width}x{cin} -> {cout}, Cb=16, c_blocks={p.gi}")
     print(f"ACC_DW=[0:{width}), ACC_PW=[{width}:{width+width*p.go})")
