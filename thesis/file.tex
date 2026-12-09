@@ -83,7 +83,18 @@
 	name = {SRAM},
 	description = {}
 }
-
+\newglossaryentry{RAW}{
+	name = {RAW},
+	description = {Read after write}
+}
+\newglossaryentry{WAR}{
+	name = {WAR},
+	description = {write after read}
+}
+\newglossaryentry{FIFO}{
+	name = {FIFO},
+	description = {}
+}
 \hypersetup{pdftitle={Assembler and disassembler for VTA},pdfauthor={Michele Saraceno}}
 
 \title{Enhancing the Versatile Tensor Accelerator to \\ support fused depthwise separable convolution}
@@ -1007,21 +1018,90 @@
 	\subsection{Micro-operations}
 	\label{subsec:vta-uops}
 	
-	The second level of the \gls{ISA} is made of micro-operations (\gls{UOP}s). Differently from the task level instructions that select the operation to perform, \gls{UOP}s specify the local tensor addresses involved in the operation. In the original configuration, a micro-operation occupies 32 bits.\cite{vta-hw-spec}
+	The second level of the \gls{ISA} is made of micro-operations (\gls{UOP}s). Differently from the task level instructions that select the operation to perform, \gls{UOP}s specify the local tensor addresses involved in the operation. 
+	This separation allows \gls{VTA} to describe large computations without encoding each individual operation as a separate task level instruction.\cite{moreau2019hardwaresoftwareblueprintflexibledeep}
+	In the original configuration, a micro-operation occupies 32 bits and is composed of three fields:
 	
-	For a \gls{GEMM} operation, a \gls{UOP} has three main indices: the destination index in the accumulator buffer, the source index in the input buffer, and the index of the weight tile.
-	These values identify local tensor tiles, not arbitrary positions in the external \gls{DRAM}. The task instruction and the \gls{UOP} provide complementary information: the former says how the computation in performed, while the latter where its operands are located.
+	\begin{itemize}
+		\item \texttt{dst\_idx}: identifies a destination element in the accumulator buffer.
+		\item \texttt{src\_idx}: identifies a source element. This elements could have a different meaning based on the operation being executed.
+		\item \texttt{wgt\_idx}: identifies a weight element used by the \gls{GEMM} core.
+	\end{itemize}
 	
-	A \texttt{\gls{GEMM}} or \texttt{\gls{ALU}} instruction can execute an entire sequence of \gls{UOP}s, identified by the fields \texttt{uop\_bgn} and \texttt{uop\_end}, which define the range in the micro-operation buffer.
-	The first index in included in the range, while the second one is excluded. For example, the range $[1, 4)$ executes the \gls{UOP}s with indices 2, 3, and 4.
+	For a \gls{GEMM} operation, these three fields respectively represent the accumulator tile, the input tile, and the weight tile. These indices are considered the operands of a single blocked matrix multiplication.
 	
-	Being able to separate these two levels makes it possible to reuse the same \gls{UOP}s across different tensor tiles, reducing the number of entries required to described a computation that gets repreated.
+	Meanwhile, for an \gls{ALU} operation, the destination still refers to the accumulator buffer, but the source index also refers to an element of the accumulator. This allows arithmetic operations to utilise values that are already stored in the accumulator memory. When the \gls{ALU} instruction selects an immediate operand, the corresponding value is obtained directly from the task level instruction. This means that the weight index is not used in \gls{ALU} operations.
 	
-	\begin{figure}[htbp]
-		\centering
-		content...
-	\end{figure}
+	This indices are different from addresses in the external \gls{DRAM}. A \gls{UOP} does not directly describe a memory transfer and its indices do not refer to individual scalar values. Instead, each index identifies a local tensor element with dimensions that are dependent on the configuration of \gls{VTA} hardware.
+	
+	For example, the input and weight elements used by a \gls{GEMM} operations represent matrices with dimensions that are determined by the fields \texttt{BATCH}, \texttt{BLOCK\_IN}, and \texttt{BLOCK\_OUT}. As a consequence, a single \gls{UOP} could represent an operations that involves multiple scalar multiplications and additions.
+	The \gls{UOP}s are stored in a dedicated local buffer and can be reused by different task level instructions. This becomes useful when a computation is repeated over different region of a tensor, without having to generate an entirely new sequence of micro-operations for every region.
+	
+	\subsection{Nested loops and address generation}
+	\label{subsec:vta-uop-loops}
+	
+	The execution of a \gls{UOP} sequence is controlled by the corresponding \gls{GEMM} or \gls{ALU} task level instruction. 
+	In addition to the selection of the operation, the instruction specifies the range of \gls{UOP}s to execute, the number of iterations, and the factors that are used to calculate the local memory addresses.
+	
+	The \texttt{uop\_bgn} and \texttt{uop\_end} fields are used to identify an interval in the \gls{UOP} buffer. The first index is included in the range, while the second is excluded. For example, the interval $[1,4)$ selects the \gls{UOP}s with indices 1, 2, and 3.
+	
+	However, executing a range of \gls{UOP}s only once would still require a large number of entries to describe computations over large tensors. To reduce this requirement, \gls{VTA} allows the same sequence to by executed inside two nested loops. 
+	Their iteration counts are specified by the \texttt{iter\_in} and \texttt{iter\_out} fields.
+	
+	The resulting execution pattern could be represented as:
+	
+	\begin{verbatim}
+		for i in range(iter_out):
+			for j in range(iter_in):
+				for k in range(uop_bgn, uop_end):
+					uop = UOP_buffer[k]
 					
+					dst = uop.dst_idx + i * dst_factor_out + j * dst_factor_in
+					src = uop.src_idx + i * src_factor_out + j * src_factor_in
+					wgt = uop.wgt_idx + i * wgt_factor_out + j * wgt_factor_in
+		
+					execute(dst, src, wgt) 
+	\end{verbatim}
+	In this type of representation, the final addresses are obtained by adding two offsets to the indices stored in each \gls{UOP}. One offset depends on the outer loop, while the other depends on the inner loop.
+	
+	For a general local memory index, the calculation could be written as 
+	\begin{equation}
+		a(i,j,k) = a_k + i \cdot f_{\mathrm{out}} + j \cdot f_{\mathrm{in}},
+	\end{equation}
+	
+	where $a_k$ is the index stored in \gls{UOP} $k$, and $f_{\mathrm{out}}$ and $f_{\mathrm{in}}$ are the corresponding address factors specified by the task level instruction.
+	
+	There are several factors that can be provided for the destination, source indices, and, in case of a \gls{GEMM} operation, for the weight index. In the example above, there is a simplified representation of the address generation mechanism shared by the \gls{GEMM} and \gls{ALU} instructions.\cite{vta-hw-spec}	
+	
+	Using this mechanism, the same \gls{UOP}s are able to access different tensor elements across subsequent iterations. 
+	For example, a \gls{UOP} describing a multiplication between two local tiles could be reused while the loop factors move the source and destination indices to other tiles.
+	
+	The task level instruction describes the repetition pattern, while the \gls{UOP} describes the base addresses of the operands. Together, they provide a compact representation of computations that would require many explicitly encoded operations otherwise.
+	This distinction has relevance, especially for the assembler developed in this thesis work. An assembly program must represent not only the operations to execute, but also the \gls{UOP} sequences and the address factors used by the operations. A correct binary encoding requires both instruction levels to be interpreted consistently. 
+	
+	\subsection{Dependencies between stages}
+	\label{vta:dependencies}
+	
+	The separation between the Load, Compute, and Store modules allows \gls{VTA} to execute operations belonging to different stages concurrently.
+	However, the stages cannot execute independently in every case, since they share data via the local memories.
+	For example, a weight tile that has been loaded into the weight buffer cannot be used by the Compute module before the corresponding transfer has completed. In the same way, if the same buffer region has to be reused for another weight tile, the next transfer cannot overwrite the previous contents until the Compute module has finished reading them.
+	These two situations correspond to different type of data dependencies.
+	
+	A read-after-write (\gls{RAW}) dependency requires a consumer operation to wait until the data produced by an earlier operation are available. For example, a \gls{GEMM} operation must wait for the LOAD operation that provides its weights.	
+	
+	A write-after-read (\gls{WAR}) dependency prevents a writer from overwriting data that an earlier operation still needs to consume. For example, a new LOAD operation targeting the same \gls{SRAM} region must wait until the previous \gls{GEMM} operation has completed its readings.
+	
+	\gls{VTA} merges these dependencies via \gls{FIFO} queues that exchange synchronization tokens between the processing stages. This dependency mechanism is described by fields in the task level instructions.\cite{moreau2019hardwaresoftwareblueprintflexibledeep}
+	
+	In the reference instruction format, there are four flag fields: \texttt{pop\_prev\_dep}, \texttt{pop\_next\_dep}, \texttt{push\_prev\_dep}, and \texttt{push\_next\_dep}. This fields assume meaning based on the execution stage associated with the instruction.
+	
+	A pop flag requires an instruction to consume a token from the corresponding dependency queue before proceeding. If the token is unavailable, the execution is delayed. 
+	On the other side, a push flag produces a token when the operation has completed, allowing other stages to continue.
+	For example, a LOAD instruction can signal that a new weight tile is available. The corresponding \gls{GEMM} instruction waits for this notification before accessing the weight buffer. As soon as the \gls{GEMM} operation has completed its execution, it can signal that the buffer region is no longer needed, allowing a LOAD instruction to reuse the same storage.
+	
+	The purpose of these token is to enforce the execution order required by the program. The instruction stream must express the necessary dependencies correctly, taking into account which memory regions are reused by different operations.
+	
+	%Reducing the number of memory transfers or overlapping data movement with computation may require changes to the synchronization pattern. These considerations become relevant when studying the reuse of local buffers and the execution of consecutive tensor operations, as discussed in the following chapters.
 	\backmatter
  	\bibliographystyle{unsrt}
 	\bibliography{references}
